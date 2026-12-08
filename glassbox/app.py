@@ -1,44 +1,58 @@
 """Glassbox: an ML toolbox where nothing is a black box.
 
 Run with:  streamlit run app.py
+
+Layout: the step list (with progress) on the left, the whole workflow on one scrolling page in the middle, and a
+floating AI coach in the bottom-right corner. Each section lives in its own file under steps/; a section only
+appears once the one before it is done.
 """
+from pathlib import Path
+
 import streamlit as st
 
-from core import llm, state
+from core import llm, state, ui
 
-st.set_page_config(page_title="Glassbox · ML toolbox", page_icon="🔍", layout="wide")
+st.set_page_config(page_title="Glassbox", page_icon="🔍", layout="wide")
 state.init()
+ui.style()
 
-pages = {
-    "": [st.Page("steps/home.py", title="Start", icon="🏠", default=True)],
-    "Workflow": [
-        st.Page("steps/data_check.py", title="1 · Data check", icon="🩺"),
-        st.Page("steps/prep.py", title="2 · Prep", icon="🧹"),
-        st.Page("steps/model_lab.py", title="3 · Model lab", icon="🧪"),
-        st.Page("steps/explain.py", title="4 · Explain", icon="🔍"),
-        st.Page("steps/decide.py", title="5 · Decide", icon="💰"),
-    ],
-    "Help": [st.Page("steps/assistant.py", title="AI assistant", icon="✨")],
-}
-nav = st.navigation(pages)
-
-with st.sidebar:
-    st.markdown("### 🔍 Glassbox")
-    st.caption("From spreadsheet to decision, with every step explained.")
-    sidebar_status = st.empty()
+HERE = Path(__file__).resolve().parent
+SECTIONS = ["home", "data_check", "prep", "model_lab", "explain", "decide"]
 
 
-def draw_status():
-    with sidebar_status.container():
+def run(name: str):
+    path = HERE / "steps" / f"{name}.py"
+    exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), {"__name__": f"steps.{name}"})
+
+
+def sidebar():
+    with st.sidebar:
+        st.markdown("### Glassbox")
+        st.caption("From spreadsheet to decision, with every step explained.")
         if state.get("dataset_name"):
-            st.markdown(f"**Data:** {state.get('dataset_name')}")
-        st.markdown("**Progress**")
-        for label, done in state.progress():
-            st.markdown(f"{'✅' if done else '⬜️'} {label}")
-        st.caption("AI assistant: " + ("connected" if llm.available() else "add an API key to enable"))
+            st.markdown(f"**Data**  \n{state.get('dataset_name')}")
+        done = state.steps_done()
+        first_open = next((i for i, d in enumerate(done) if not d), len(done))
+        items = []
+        for i, (anchor, title) in enumerate(ui.STEPS):
+            status = "done" if done[i] else "next" if i == first_open and state.get("df") is not None else "todo"
+            mark = "✓" if done[i] else str(i + 1)
+            items.append(f'<div class="{status}"><a href="#{anchor}" target="_self"><span class="gb-dot">{mark}</span>'
+                         f'{title}</a></div>')
+        st.markdown('<div class="gb-nav">' + "".join(items) + "</div>", unsafe_allow_html=True)
+        st.write("")
+        if state.get("df") is not None and st.button("Start over", icon=":material/restart_alt:"):
+            state.reset()
+            st.rerun()
+        ui.glossary()
+        st.caption(llm.sidebar_label())
+        ui.do_scroll()
 
 
+run("assistant")  # the floating coach goes first, so its place on the page never shifts between reruns
 try:
-    nav.run()
-finally:  # drawn after the page runs, so the checklist reflects what the page just did
-    draw_status()
+    for section in SECTIONS:
+        run(section)
+except ui.Halt:  # a section isn't finished yet, so the ones below it don't appear
+    pass
+sidebar()  # drawn last, so the step list reflects what the sections just did

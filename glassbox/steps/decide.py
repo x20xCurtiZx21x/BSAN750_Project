@@ -1,78 +1,128 @@
+import json
+
 import altair as alt
 import pandas as pd
 import streamlit as st
 
-from core import data, decide, llm, state, ui
+from core import coach, data, decide, llm, state, ui
+from core.coach import gain, money
 
-ui.header(5, "💰 Decide", "A probability is not a decision. Put a price on each kind of mistake, and Glassbox finds the cutoff "
-          "that is worth the most.")
-ui.require(state.get("lab") is not None, "Train models in the Model lab first.", "steps/model_lab.py")
+ui.header(5, "Decide", "A chance isn't a decision. Tell Glassbox what each kind of right and wrong call is worth to "
+          "you, and it finds how sure the model should be before you act.")
+ui.require(state.get("lab") is not None)
 lab, target, positive = state.get("lab"), state.get("target"), state.get("positive")
 demo = state.get("dataset_name") == data.DEMO["name"]
+name = lab["chosen"]
+yes = state.yes_label()
+r = lab["results"][name]
 
+# ---------------------------------------------------------------- values
+with ui.card("values"):
+    st.markdown("##### :blue[:material/payments:] What is each outcome worth to you?")
+    if demo:
+        st.caption("When the model flags a booking, the hotel **acts**: it asks for a deposit or overbooks that room. "
+                   "Rough guesses are fine; you'll see how much they matter.")
+        c1, c2, c3 = st.columns(3)
+        gain_tp = c1.number_input("Caught a real cancellation: you gain ($)", 0.0, value=60.0, step=5.0, format="%.0f",
+                                  help="For example, the room is resold or the deposit is kept.")
+        cost_fp = c2.number_input("False alarm: it costs ($)", 0.0, value=25.0, step=5.0, format="%.0f",
+                                  help="For example, an annoyed guest, a discount to keep them, or a guest who has to "
+                                       "be moved because of overbooking.")
+        cost_fn = c3.number_input("Missed cancellation: it costs ($)", 0.0, value=90.0, step=5.0, format="%.0f",
+                                  help="For example, a room that stays empty for the night.")
+    else:
+        st.caption("When the model flags a case, you **act** on it. Rough guesses are fine; you'll see how much they "
+                   "matter.")
+        c1, c2, c3 = st.columns(3)
+        gain_tp = c1.number_input(f"Caught a real “{yes}”: you gain ($)", 0.0, value=50.0, step=5.0, format="%.0f")
+        cost_fp = c2.number_input("False alarm: it costs ($)", 0.0, value=20.0, step=5.0, format="%.0f")
+        cost_fn = c3.number_input(f"Missed a real “{yes}”: it costs ($)", 0.0, value=50.0, step=5.0, format="%.0f")
 
-def money(v: float) -> str:
-    return f"-${abs(v):,.0f}" if v < 0 else f"${v:,.0f}"
+# the threshold is chosen in the practice rounds (each case scored by a model that didn't learn from it) ...
+y_val, p_val = lab["y_train"].to_numpy(), r["oof"]
+val = decide.threshold_table(y_val, p_val, gain_tp, cost_fp, cost_fn)
+cut = float(decide.best_row(val)["threshold"])
+# ... and only then checked on the final-exam cases
+y_test, p_test = lab["y_test"].to_numpy(), r["test_proba"]
+test = decide.threshold_table(y_test, p_test, gain_tp, cost_fp, cost_fn)
+at_cut, at50 = decide.row_at(test, cut), decide.row_at(test, 0.5)
+base = decide.baselines(y_test, gain_tp, cost_fp, cost_fn)
+sens = decide.sensitivity(y_val, p_val, gain_tp, cost_fp, cost_fn)
+caught = at_cut["TP"] / max(1, at_cut["TP"] + at_cut["FN"])
 
-name = st.selectbox("Model", list(lab["results"]), index=list(lab["results"]).index(lab["best"]))
-proba = lab["results"][name]["proba"]
-y = lab["y_test"].to_numpy()
+# ---------------------------------------------------------------- recommendation
+st.subheader("The recommendation")
+with ui.card("reco"):
+    st.markdown(f"### Act when the chance of “{yes}” is **{cut:.0%} or more**")
+    m = st.columns(3)
+    m[0].metric("Value per 1,000 cases", money(at_cut["value per 1,000"]),
+                f"{at_cut['value per 1,000'] - at50['value per 1,000']:+,.0f} vs. 50%")
+    m[1].metric("Cases you'd act on", f"{at_cut['flagged'] / len(y_test):.0%}")
+    m[2].metric(f"Real “{yes}” cases caught", f"{caught:.0%}")
+    st.caption((f"Checked on {len(y_test):,} final-exam cases that played no part in choosing it. For comparison, "
+                f"doing nothing means {gain(base['act on nobody'])} per 1,000 cases, and acting on every case "
+                f"{gain(base['act on everybody'])}.").replace("$", "\\$"))
 
-st.subheader("What is each outcome worth? (per case)")
-c1, c2, c3 = st.columns(3)
-if demo:
-    st.caption("Hotel framing: if we predict a cancellation, we **act** (ask for a deposit, or overbook that room).")
-    gain_tp = c1.number_input("✅ Caught a real cancellation: value gained ($)", 0.0, value=60.0, step=5.0,
-                              help="E.g. the room is resold or the deposit is kept.")
-    cost_fp = c2.number_input("⚠️ False alarm: cost ($)", 0.0, value=25.0, step=5.0,
-                              help="E.g. an annoyed guest, a discount to keep them, or an overbooking walk.")
-    cost_fn = c3.number_input("❌ Missed cancellation: cost ($)", 0.0, value=90.0, step=5.0,
-                              help="E.g. a room that stays empty for the night.")
-else:
-    gain_tp = c1.number_input(f"✅ Correctly flagged “{positive}”: value ($)", 0.0, value=50.0, step=5.0)
-    cost_fp = c2.number_input("⚠️ False alarm: cost ($)", 0.0, value=20.0, step=5.0)
-    cost_fn = c3.number_input(f"❌ Missed “{positive}”: cost ($)", 0.0, value=50.0, step=5.0)
-
-tab = decide.threshold_table(y, proba, gain_tp, cost_fp, cost_fn)
-base = decide.baselines(y, gain_tp, cost_fp, cost_fn)
-best = tab.loc[tab["value"].idxmax()]
-at50 = tab.loc[(tab["threshold"] - 0.5).abs().idxmin()]
-
-m = st.columns(4)
-m[0].metric("Best cutoff", f"{best['threshold']:.0%}")
-m[1].metric("Value per 1,000 cases", money(best['value per 1,000']),
-            f"{best['value per 1,000'] - at50['value per 1,000']:+,.0f} vs. 50% cutoff")
-m[2].metric("Cases flagged", f"{best['flagged'] / len(y):.0%}")
-m[3].metric("Act on nobody", money(base['act on nobody']))
-
-chart = alt.Chart(tab).mark_line().encode(
-    x=alt.X("threshold:Q", title="Cutoff: act when probability ≥", axis=alt.Axis(format="%")),
+curves = pd.concat([val.assign(rows="Practice rounds"), test.assign(rows="Final exam")])
+line = alt.Chart(curves).mark_line(strokeWidth=2.5).encode(
+    x=alt.X("threshold:Q", title="Act when the chance is at least…", axis=alt.Axis(format="%")),
     y=alt.Y("value per 1,000:Q", title="Value per 1,000 cases ($)"),
-    tooltip=[alt.Tooltip("threshold:Q", format=".0%"), alt.Tooltip("value per 1,000:Q", format="$,.0f"), "flagged"])
-point = alt.Chart(pd.DataFrame([best])).mark_point(size=120, filled=True, color="#e4572e").encode(x="threshold:Q", y="value per 1,000:Q")
-ui.chart(chart + point)
+    color=alt.Color("rows:N", title=None, legend=alt.Legend(orient="top"),
+                    scale=alt.Scale(domain=["Practice rounds", "Final exam"],
+                                    range=[ui.GRAY, ui.BLUE])),
+    tooltip=[alt.Tooltip("rows", title=" "), alt.Tooltip("threshold:Q", format=".0%", title="threshold"),
+             alt.Tooltip("value per 1,000:Q", format="$,.0f", title="value per 1,000"),
+             alt.Tooltip("flagged", title="cases flagged")])
+rule = alt.Chart(pd.DataFrame({"threshold": [cut]})).mark_rule(color=ui.ORANGE, strokeDash=[4, 4]).encode(
+    x="threshold:Q")
+ui.chart((line + rule).properties(height=320))
+st.caption("Each point on a line is one possible threshold. Glassbox picks the best point on the grey line (practice "
+           "rounds, marked by the dashed line), then checks it on the blue line (the final exam).")
 
-caught = best["TP"] / max(1, best["TP"] + best["FN"])
-st.markdown(
-    f"**Recommendation:** act on cases the {name.lower()} scores at **{best['threshold']:.0%} or higher**. "
-    f"On the test set that flags {int(best['flagged']):,} of {len(y):,} cases, catches **{caught:.0%}** of the real "
-    f"“{positive}” cases, and raises {int(best['FP']):,} false alarms. Expected value is **{money(best['value per 1,000'])} per 1,000 cases**, "
-    f"compared with {money(base['act on nobody'])} if you do nothing and {money(base['act on everybody'])} if you act on everyone."
-)
-ui.explainer("The model's default 50% cutoff treats both kinds of mistake as equally bad. In business they rarely are. "
-             "When a miss costs more than a false alarm, it pays to act earlier (a lower cutoff), and vice versa. "
-             "These dollar values are assumptions: change them and watch the best cutoff move.")
+with st.expander("What if my amounts are off?", icon=":material/tune:"):
+    ui.table(sens.rename(columns={"assumption": "If…", "best cutoff": "Best threshold",
+                                  "value per 1,000": "Value per 1,000"})
+             .style.format({"Best threshold": "{:.0%}", "Value per 1,000": "${:,.0f}"}), hide_index=True)
+    st.caption("Each row halves or doubles one amount and finds the best threshold again.")
 
-st.session_state.decision = {"model": name, "threshold": float(best["threshold"]), "value_per_1000": float(best["value per 1,000"]),
-                             "gain_tp": gain_tp, "cost_fp": cost_fp, "cost_fn": cost_fn,
-                             "recall": float(caught), "flagged_share": float(best["flagged"] / len(y))}
+ui.coach(**coach.decide(cut, decide.break_even(gain_tp, cost_fp, cost_fn), at_cut, at50, base["act on nobody"],
+                        sens, yes, demo), page="Decide")
 
-flagged = lab["X_test"].assign(probability=proba).query("probability >= @best['threshold']").sort_values("probability", ascending=False)
-st.download_button(f"Download the {len(flagged):,} flagged cases (CSV)", flagged.to_csv(index=True), "glassbox_action_list.csv", "text/csv")
+st.session_state.decision = {
+    "model": name, "threshold": cut, "chosen_on": "practice rounds (out-of-fold predictions)",
+    "test_value_per_1000": float(at_cut["value per 1,000"]), "test_value_per_1000_at_50pct": float(at50["value per 1,000"]),
+    "do_nothing_per_1000": float(base["act on nobody"]), "gain_tp": gain_tp, "cost_fp": cost_fp, "cost_fn": cost_fn,
+    "break_even_probability": decide.break_even(gain_tp, cost_fp, cost_fn),
+    "test_recall": float(caught), "test_flagged_share": float(at_cut["flagged"] / len(y_test)),
+    "sensitivity_cutoff_range": [float(sens["best cutoff"].min()), float(sens["best cutoff"].max())],
+}
 
-llm.explain_button("decision and recommended cutoff", key="explain_decision")
-ui.todo([
-    "One-page decision memo (PDF) written by the AI assistant",
-    "Sensitivity table: best cutoff under low / mid / high cost assumptions",
-    "Score a new upload (e.g. next month's bookings) with the saved model",
-])
+# ---------------------------------------------------------------- take it with you
+st.subheader("Take it with you")
+action = "asking for a deposit or overbooking" if demo else "acting on these predictions"
+memo = coach.memo(state.get("dataset_name"), target, positive, yes, state.get("timing"), lab, st.session_state.decision,
+                  st.session_state.decision["sensitivity_cutoff_range"], action)
+key = json.dumps(st.session_state.decision, default=str)
+flagged = lab["X_test"].assign(chance=p_test).query("chance >= @cut").sort_values("chance", ascending=False)
+c1, c2, c3 = st.columns(3)
+c1.download_button("Decision memo", memo, "glassbox_decision_memo.md", "text/markdown", icon=":material/description:",
+                   help="A one-page summary to share, built from the numbers above.")
+c2.download_button(f"The {len(flagged):,} flagged cases", flagged.to_csv(index=True), "glassbox_action_list.csv",
+                   "text/csv", icon=":material/download:", help="The final-exam cases the model would act on.")
+if llm.available() and c3.button("Rewrite the memo for a manager", icon=":material/auto_awesome:"):
+    with st.spinner("Writing…"):
+        try:
+            st.session_state.ai_memo = (key, llm.complete([
+                {"role": "system", "content": "Rewrite this decision memo for a busy manager with no data background. "
+                 "Keep every number exactly as given, keep the caveats, and stay under 250 words. Markdown."},
+                {"role": "user", "content": memo}]))
+        except Exception as e:
+            st.warning(llm.friendly_error(e))
+ai_memo = st.session_state.get("ai_memo")
+with st.expander("Read the memo", icon=":material/article:", expanded=bool(ai_memo and ai_memo[0] == key)):
+    if ai_memo and ai_memo[0] == key:
+        st.markdown(llm.md(ai_memo[1]))
+        st.download_button("Download this version", ai_memo[1], "glassbox_decision_memo_ai.md", "text/markdown")
+        st.caption("Rewritten by the AI from the memo below; check its numbers against it.")
+        st.divider()
+    st.markdown(llm.md(memo))
