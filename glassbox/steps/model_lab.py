@@ -1,3 +1,5 @@
+from html import escape
+
 import altair as alt
 import pandas as pd
 import streamlit as st
@@ -55,9 +57,9 @@ if go and names:
                               split="time" if split_label.startswith("Most recent") else "random", dedupe=dedupe,
                               tune=tune, progress=lambda f, t: bar.progress(f, t))
     state.set("lab", lab)
+    st.session_state.pop("model_to_take_forward", None)
     bar.empty()
 
-    st.session_state.pop("model_to_take_forward", None)
 lab = state.get("lab")
 if lab is None:
     st.caption("Training takes about a minute with the example data.")
@@ -75,14 +77,31 @@ st.markdown("The **ranking score** says how often a model gives a higher chance 
             f"“{yes}” case than to one that isn't: **0.5 is a coin flip, 1.0 is perfect.**")
 scores = pd.DataFrame({"model": list(res), "score": [r["cv_auc"] for r in res.values()]})
 scores["best"] = scores["model"] == lab["best"]
-lo = max(0.5, float(scores["score"].min()) - 0.05)
-bars = alt.Chart(scores).mark_bar(cornerRadiusEnd=4, height=26).encode(
-    x=alt.X("score:Q", title="Ranking score in the practice rounds", scale=alt.Scale(domain=[lo, 1.0])),
-    y=alt.Y("model:N", sort="-x", title=None, axis=alt.Axis(labelLimit=200)),
-    color=alt.condition("datum.best", alt.value(ui.BLUE), alt.value("#c7c7cc")),
-    tooltip=["model", alt.Tooltip("score:Q", format=".3f", title="ranking score")])
-labels = bars.mark_text(align="left", dx=6, color="#1d1d1f").encode(text=alt.Text("score:Q", format=".3f"))
-ui.chart((bars + labels).properties(height=40 * len(scores) + 20))
+axis_title = "Ranking score in the practice rounds"
+rows = []
+for model, score, best in scores.sort_values("score", ascending=False).itertuples(index=False, name=None):
+    color = ui.BLUE if best else "#c7c7cc"
+    rows.append(
+        f'<span>{escape(model)}</span>'
+        f'<span class="gb-practice-track" aria-hidden="true">'
+        f'<span style="width:{score:.1%};background:{color}"></span></span>'
+        f'<span class="gb-practice-score">{score:.3f}</span>'
+    )
+st.html(
+    '<style>'
+    '.gb-practice-chart { display:grid; grid-template-columns:minmax(0, 8.5rem) minmax(0, 1fr) auto;'
+    ' gap:0.6rem; align-items:center; font-size:0.875rem; }'
+    '.gb-practice-track { display:block; height:1.25rem; background:#e8e8ed; border-radius:5px; }'
+    '.gb-practice-track > span { display:block; height:100%; border-radius:5px; }'
+    '.gb-practice-score { font-variant-numeric:tabular-nums; }'
+    '.gb-practice-axis { grid-column:2; display:flex; justify-content:space-between; color:#424245; }'
+    '.gb-practice-title { grid-column:2 / 4; text-align:center; color:#424245; }'
+    '</style>'
+    f'<div class="gb-practice-chart" role="group" aria-label="{axis_title}">'
+    + "".join(rows)
+    + '<span class="gb-practice-axis" aria-hidden="true"><span>0.0</span><span>0.5</span><span>1.0</span></span>'
+    f'<span class="gb-practice-title">{axis_title}</span></div>'
+)
 
 with st.expander("Show the details: numbers, curves and tuning", icon=":material/show_chart:"):
     table = pd.DataFrame({
