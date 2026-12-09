@@ -10,7 +10,7 @@ BSAN 750 final group project, Fall 2026 · Ben, Esteban, Mason, Chase
 
 ## Quick start
 
-You need Python 3.9 or newer. Open a terminal **in the `glassbox` folder** (the one with `app.py` in it).
+You need Python 3.11 or newer. Open a terminal **in the `glassbox` folder** (the one with `app.py` in it).
 
 **Mac**
 
@@ -72,7 +72,7 @@ python3 -m venv .venv
 .venv/bin/python -m pytest -q
 ```
 
-GitHub Actions runs the suite on Python 3.9 through 3.14.
+GitHub Actions runs the suite on Python 3.11 through 3.14.
 
 `tests/test_workflow.py` runs the whole workflow without the interface: leakage and timing checks, both split types, cutoff selection, the what-if search on many cases, odd CSV formats, an uploaded dataset end to end, and the safety checks on AI-written code.
 
