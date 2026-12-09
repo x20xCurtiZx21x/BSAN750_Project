@@ -80,7 +80,7 @@ div.st-key-chatpanel { position: fixed !important; right: 28px; bottom: 86px; z-
 div.st-key-chatpanel p, div.st-key-chatpanel li { font-size: 0.93rem; }
 
 @media (max-width: 768px) {
-    .block-container { padding-left: 1rem; padding-right: 1rem; }
+    .block-container { padding: 4.5rem 1rem 5rem; }
     .gb-hero h1 { font-size: 2.75rem !important; }
     div.st-key-chatfab, div.st-key-chatpanel {
         position: static !important; width: 100% !important; z-index: auto;
