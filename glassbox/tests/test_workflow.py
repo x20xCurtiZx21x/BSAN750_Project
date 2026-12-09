@@ -106,6 +106,22 @@ def test_only_training_winner_receives_final_evaluation(upload, monkeypatch):
             assert result["test"]["ROC AUC"] == pytest.approx(1 - original_auc)
 
 
+def test_switching_model_keeps_only_current_holdout_results(upload):
+    df, _, cfg = upload
+    lab = models.train(df, "churned", "yes", cfg, FAST, sample=800, tune=False)
+    original = lab["chosen"]
+    alternate = next(name for name in FAST if name != original)
+
+    for name in (original, alternate, original):
+        exam = models.choose(lab, name)
+        assert lab["chosen"] == name
+        for candidate, result in lab["results"].items():
+            assert ("test_proba" in result) == (candidate == name)
+            assert ("test" in result) == (candidate == name)
+        assert exam is lab["results"][name]["test"]
+        assert len(lab["results"][name]["test_proba"]) == len(lab["X_test"])
+
+
 def test_cutoff_comes_from_validation(demo):
     df, _, cfg = demo
     lab = models.train(df, "Cancelled", "Yes", cfg, FAST, sample=4000, tune=False)

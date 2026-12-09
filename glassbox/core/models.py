@@ -174,6 +174,12 @@ def choose(lab: dict, name: str) -> dict:
         proba = r["model"].predict_proba(lab["X_test"])[:, 1]
         r["test"] = metrics(lab["y_test"], proba)
         r["test_proba"] = proba
+    if lab["chosen"] != name:
+        for other_name, other in lab["results"].items():
+            if other_name != name:
+                other.pop("test_proba", None)
+                other.pop("test", None)
+        lab.pop("importance", None)
     lab["chosen"] = name
     return r["test"]
 

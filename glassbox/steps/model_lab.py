@@ -57,6 +57,7 @@ if go and names:
     state.set("lab", lab)
     bar.empty()
 
+    st.session_state.pop("model_to_take_forward", None)
 lab = state.get("lab")
 if lab is None:
     st.caption("Training takes about a minute with the example data.")
@@ -115,7 +116,8 @@ with st.expander("Show the details: numbers, curves and tuning", icon=":material
 # ---------------------------------------------------------------- final exam
 st.subheader("The final exam")
 names_ranked = list(scores.sort_values("score", ascending=False)["model"])
-chosen = st.selectbox("Model to take forward", names_ranked, index=names_ranked.index(lab["chosen"]),
+chosen = st.selectbox("Model to take forward", names_ranked, index=names_ranked.index(lab["best"]),
+                      key="model_to_take_forward",
                       help="Glassbox suggests the best practice score. You can pick a simpler model if the "
                            "difference is tiny.")
 if chosen != lab["chosen"]:
