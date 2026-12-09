@@ -48,6 +48,57 @@ ZOO = {
 }
 
 
+# Only a genuinely simpler model wins a practical tie: logistic regression (a weighted sum you can read) beats the
+# others. The two tree models are equally complex, so between them the higher score wins.
+SIMPLICITY = {"Logistic regression": 0, "Gradient boosting": 1, "Random forest": 1, "Neural network": 2}
+TIE_MIN = 0.005  # differences in the validation score smaller than this never count as a real lead
+
+
+def recommend(results: dict) -> str:
+    """The model to take forward, from validation only: the best validation score, unless a simpler model is
+    within the wobble between rounds, in which case the simplest of those."""
+    top = max(results, key=lambda n: results[n]["cv_auc"])
+    band = max(TIE_MIN, results[top]["cv_std"])
+    tied = [n for n in results if results[top]["cv_auc"] - results[n]["cv_auc"] <= band]
+    return min(tied, key=lambda n: (SIMPLICITY.get(n, 9), -results[n]["cv_auc"]))
+
+
+QUICK_ROWS = 3000
+_QUICK = OrderedDict()
+
+
+def quick_look(df, target, positive, cfg, sample=20000, test_size=0.25, split="random", dedupe=True) -> dict:
+    """A fast first trial before the real training: every model with its standard settings, 3-fold validation on at
+    most 3,000 training cases. It uses the same split as the real training, so the test cases stay untouched.
+    Returns {"pick": name, "scores": {name: (mean, std)}, "rows": n}."""
+    import json
+    key = (len(df), tuple(map(str, df.columns)), int(pd.util.hash_pandas_object(df, index=False).sum()), str(target),
+           str(positive), json.dumps(cfg, sort_keys=True, default=str), sample, test_size, split, dedupe)
+    with _LOCK:
+        if key in _QUICK:
+            return _QUICK[key]
+    X_train, _, y_train, _, _ = make_split(df, target, positive, cfg, sample, test_size, split, dedupe)
+    if len(X_train) > QUICK_ROWS:
+        X_train, _, y_train, _ = train_test_split(X_train, y_train, train_size=QUICK_ROWS, stratify=y_train,
+                                                  random_state=0)
+    folds = StratifiedKFold(n_splits=3, shuffle=True, random_state=0)
+    scores = {}
+    for name, (factory, _, _, _) in ZOO.items():
+        pipe = Pipeline([("prep", build_preprocessor(df, target, cfg)), ("model", factory())])
+        try:
+            sc = cross_validate(pipe, X_train, y_train, cv=folds, scoring="roc_auc")["test_score"]
+            scores[name] = (float(sc.mean()), float(sc.std()))
+        except Exception:  # noqa: BLE001 - a model that can't run here simply isn't suggested
+            continue
+    res = {n: {"cv_auc": m, "cv_std": sd} for n, (m, sd) in scores.items()}
+    out = {"pick": recommend(res) if res else None, "scores": scores, "rows": len(X_train)}
+    with _LOCK:
+        _QUICK[key] = out
+        while len(_QUICK) > 12:
+            _QUICK.popitem(last=False)
+    return out
+
+
 def make_split(df, target, positive, cfg, sample, test_size, split="random", dedupe=True, seed=0):
     """Hold out a test set that is not touched again until the final check.
 
@@ -154,26 +205,28 @@ def train(df, target, positive, cfg, names, sample=20000, test_size=0.25, split=
             "model": model, "param": param, "best": best, "curve": curve,
             "cv_auc": cv_auc, "cv_std": cv_std,
             "oof": oof, "val": metrics(y_train, oof),
-            "test_proba": model.predict_proba(X_test)[:, 1],  # scored now, judged only in the final check
             "seconds": time.time() - t0,
         }
-    if progress:
-        progress(1.0, "Done")
     best_name = max(results, key=lambda n: results[n]["cv_auc"])
     lab = {"results": results, "best": best_name, "chosen": None, "X_train": X_train, "X_test": X_test,
            "y_train": y_train, "y_test": y_test, "base_rate": float(y_train.mean()), "split_info": info,
            "settings": {"sample": sample, "test_size": test_size, "split": split, "dedupe": dedupe,
                         "tune": tune, "cv": cv}}
-    choose(lab, best_name)
+    lab["recommended"] = recommend(results)
+    choose(lab, lab["recommended"])
+    if progress:
+        progress(1.0, "Done")
     return lab
 
 
 def choose(lab: dict, name: str) -> dict:
     """Carry one model forward and run its final check on the test set."""
-    lab["chosen"] = name
     r = lab["results"][name]
     if "test" not in r:
-        r["test"] = metrics(lab["y_test"], r["test_proba"])
+        proba = r["model"].predict_proba(lab["X_test"])[:, 1]
+        r["test"] = metrics(lab["y_test"], proba)
+        r["test_proba"] = proba
+    lab["chosen"] = name
     return r["test"]
 
 
@@ -191,7 +244,7 @@ def tuning_story(name, r) -> str:
         return f"Trained with its standard setting ({r['param']} = {r['best']})."
     i = int(np.argmax(c["validation AUC"]))
     gap = float(c["train AUC"].iloc[i] - c["validation AUC"].iloc[i])
-    text = (f"Tried {r['param']} = {', '.join(c['value'])}. The best practice score "
+    text = (f"Tried {r['param']} = {', '.join(c['value'])}. The best validation score "
             f"({c['validation AUC'].iloc[i]:.3f}) came with {r['param']} = {c['value'].iloc[i]}. ")
     if gap > 0.05:
         text += (f"It scores {gap:.2f} higher on cases it learned from than on unseen ones, so it partly "
@@ -201,7 +254,7 @@ def tuning_story(name, r) -> str:
     else:
         text += f"The small gap between seen and unseen cases ({gap:.3f}) is normal."
     if c["value"].iloc[i] == "None":
-        text += f" The best choice is **no limit** on {r['param']}; the practice rounds keep that honest."
+        text += f" The best choice is **no limit** on {r['param']}; validation keeps that honest."
     elif 0 < i == len(c) - 1:
         text += f" That is the **largest value tried**, so an even larger {r['param']} might do better still."
     elif i == 0 and len(c) > 1:
@@ -230,7 +283,7 @@ def train_cached(df, target, positive, cfg, names, progress=None, **settings) ->
             while len(_TRAINED) > 6:
                 _TRAINED.popitem(last=False)
     lab = dict(lab)
-    lab["results"] = {n: {k: v for k, v in r.items() if k != "test"} for n, r in lab["results"].items()}
+    lab["results"] = {name: dict(result) for name, result in lab["results"].items()}
     lab = {k: v for k, v in lab.items() if not str(k).startswith("importance")}
-    choose(lab, lab["best"])
+    choose(lab, lab.get("recommended") or lab["best"])
     return lab

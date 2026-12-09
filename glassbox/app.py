@@ -27,6 +27,7 @@ def run(name: str):
 
 def sidebar():
     with st.sidebar:
+        ui.help_buttons()
         st.markdown("### Glassbox")
         st.caption("From spreadsheet to decision, with every step explained.")
         if state.get("dataset_name"):
@@ -44,7 +45,6 @@ def sidebar():
         if state.get("df") is not None and st.button("Start over", icon=":material/restart_alt:"):
             state.reset()
             st.rerun()
-        ui.glossary()
         st.caption(llm.sidebar_label())
         ui.do_scroll()
 

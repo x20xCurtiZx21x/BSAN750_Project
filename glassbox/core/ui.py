@@ -47,6 +47,12 @@ code { color: #1d1d1f !important; background: #ececf0 !important; border-radius:
        font-family: inherit !important; font-size: 0.95em !important; font-weight: 500; white-space: nowrap; }
 pre code { background: transparent !important; padding: 0 !important; }
 
+/* selected-item chips (left-out columns, models…): show the whole name instead of cutting it off with "…" */
+[data-baseweb="tag"] { max-width: none !important; height: auto !important; min-height: 1.6rem;
+                       padding-top: 0.15rem; padding-bottom: 0.15rem; }
+[data-baseweb="tag"] span { max-width: none !important; overflow: visible !important; text-overflow: clip !important;
+                            white-space: normal !important; }
+
 /* metrics: big, light numbers */
 [data-testid="stMetricValue"] { font-weight: 600; letter-spacing: -0.02em; }
 [data-testid="stMetricLabel"] p { color: #6e6e73; font-size: 0.9rem; }
@@ -79,6 +85,19 @@ div.st-key-chatpanel { position: fixed !important; right: 28px; bottom: 86px; z-
     padding: 1rem 1.15rem 1.1rem 1.15rem; box-shadow: 0 2px 6px rgba(0,0,0,0.06), 0 18px 50px rgba(0,0,0,0.18); }
 div.st-key-chatpanel p, div.st-key-chatpanel li { font-size: 0.93rem; }
 
+@media (max-width: 768px) {
+    .block-container { padding-left: 1rem; padding-right: 1rem; }
+    .gb-hero h1 { font-size: 2.75rem !important; }
+    div.st-key-chatfab, div.st-key-chatpanel {
+        position: static !important; width: 100% !important; z-index: auto;
+    }
+    div.st-key-chatfab button { box-shadow: none; }
+    div.st-key-chatpanel {
+        max-height: none; overflow: visible; border: 1px solid #e5e5ea;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+    }
+}
+
 /* sidebar */
 [data-testid="stSidebar"] { border-right: 1px solid #e5e5ea; }
 [data-testid="stSidebarNav"] a span { font-size: 0.95rem; }
@@ -101,8 +120,13 @@ def _has_param(fn, name):
 _ALTAIR_WIDTH = _has_param(st.altair_chart, "width")
 
 
-def chart(c):
-    """Full-width Altair chart with quiet, Apple-like axes, on any Streamlit version."""
+_ALTAIR_KEY = _has_param(st.altair_chart, "key")
+
+
+def chart(c, key: str | None = None):
+    """Full-width Altair chart with quiet, Apple-like axes, on any Streamlit version.
+    A key that changes with the data makes Streamlit draw a fresh chart instead of patching the old one, which
+    some browsers left blank when switching quickly between columns."""
     try:
         c = (c.configure_axis(labelColor="#6e6e73", titleColor="#6e6e73", gridColor="#ececf0", domainColor=LIGHT,
                               tickColor=LIGHT, labelFont=FONT, titleFont=FONT, titleFontWeight=500)
@@ -110,10 +134,11 @@ def chart(c):
              .configure_view(strokeWidth=0))
     except Exception:  # already configured
         pass
+    extra = {"key": key} if key and _ALTAIR_KEY else {}
     if _ALTAIR_WIDTH:
-        st.altair_chart(c, width="stretch")
+        st.altair_chart(c, width="stretch", **extra)
     else:
-        st.altair_chart(c, use_container_width=True)
+        st.altair_chart(c, use_container_width=True, **extra)
 
 
 def table(data, **kwargs):
@@ -201,7 +226,7 @@ def coach(why: str, evidence: list[str], limits: str, page: str = ""):
         st.session_state.setdefault("coach_notes", {})[page] = {"why": why, "evidence": evidence, "limits": limits}
     esc = lambda t: t.replace("$", "\\$")  # noqa: E731  dollar amounts, not LaTeX
     why, limits, evidence = esc(why), esc(limits), [esc(e) for e in evidence]
-    with st.container(key=f"coach-{page or 'box'}"):
+    with st.container(key=f"coach-{(page or 'box').replace(' ', '-').lower()}"):
         st.markdown("##### :blue[:material/school:] Coach")
         st.markdown(f"**Why this matters.** {why}")
         if evidence:  # the three most important points up front, the rest on request
@@ -215,10 +240,10 @@ def coach(why: str, evidence: list[str], limits: str, page: str = ""):
 GLOSSARY = {
     "Model": "A recipe learned from past examples that turns the details of a new case into a chance (0–100%).",
     "Training data": "The past examples the model learns from.",
-    "Practice rounds (cross-validation)": "The training data is split in three; the model learns on two parts and is "
-                                          "quizzed on the third, three times over. Used to make every choice fairly.",
-    "Final exam (test set)": "Cases set aside at the start and used exactly once, at the end, to see how the chosen "
-                             "model does on data it has never seen.",
+    "Validation (cross-validation)": "The training data is split in three; the model learns on two parts and is "
+                                     "scored on the third, three times over. Every choice is made here, fairly.",
+    "Test set": "Cases set aside at the start and used exactly once, at the end, to see how the chosen model does on "
+                "data it has never seen.",
     "Ranking score (AUC)": "How often the model gives a higher chance to a real “yes” case than to a “no” case. "
                            "0.5 is a coin flip, 1.0 is perfect.",
     "Answer hiding in the data (leakage)": "Information that is only recorded after the outcome, so it gives the "
@@ -232,8 +257,67 @@ GLOSSARY = {
 }
 
 
-def glossary():
-    wide = {"width": "stretch"} if _has_param(st.popover, "width") else {"use_container_width": True}
-    with st.popover("Glossary", icon=":material/menu_book:", **wide):
-        for term, text in GLOSSARY.items():
-            st.markdown(f"**{term}**  \n{text}")
+HELP = """
+**Glassbox walks you through building a prediction model, one step at a time.** You bring a spreadsheet and a
+yes-or-no question (*Which bookings will be cancelled? Which customers will leave?*). Glassbox does the maths and
+explains every result in plain English.
+
+#### Getting started
+- **Try the example** on the start page to see the whole process with real hotel bookings, or
+- **Upload your own CSV file**: one row per case (a customer, a booking, a loan) and one column with the yes/no
+  answer you want to predict. In Excel, use *File → Save As → CSV*.
+
+#### The five steps
+1. **Check your data.** Pick the column that holds the answer and the answer you want to catch. Read the warnings,
+   and tell Glassbox which details you *wouldn't know yet* at the moment you'd use the prediction.
+2. **Choose the inputs.** Glassbox suggests details to leave out and says why. Change anything, then click
+   **Save and continue**.
+3. **Train and compare.** Click **Train the models** (about a minute for the example). Four kinds of model are
+   compared in validation, Glassbox recommends one, and that one is tested once on cases it has never seen.
+4. **See why.** What the model pays attention to, and why it gave one case the chance it did.
+5. **Decide.** Type what a correct catch, a false alarm and a miss are worth to you. Glassbox recommends how sure
+   the model should be before you act, and you can download a one-page memo and the list of flagged cases.
+
+Each step appears below the previous one once it's done. Scroll down, or click a step on the left to jump to it.
+
+#### Help along the way
+- Every step ends with a **Coach** card: why the step matters, what your results say, and what they can't tell you.
+- Hover over the small **?** icons for short explanations, and open **Glossary** (top left) for the terms used.
+- **Ask the AI coach** (bottom right) answers questions in plain English and can analyse your data on request.
+  It needs an OpenAI key; everything else works without one.
+
+#### Good to know
+- Changing an earlier step resets the steps after it, so the results always match your choices.
+- A yellow warning means "look closer", for example a score that is too good to be true.
+- **Start over** (left) clears everything. Your file is only used on this computer; the AI coach sees summary
+  numbers, never your rows.
+"""
+
+
+def _dialog(title: str):
+    """st.dialog where available (a centred window that scrolls), else an expander."""
+    if hasattr(st, "dialog"):
+        return st.dialog(title, width="large")
+    return lambda fn: (lambda: fn())
+
+
+@_dialog("How to use Glassbox")
+def _help_window():
+    st.markdown(HELP)
+
+
+@_dialog("Glossary")
+def _glossary_window():
+    st.caption("The words Glassbox uses, with the technical term in brackets.")
+    for term, text in GLOSSARY.items():
+        st.markdown(f"**{term}**  \n{text}")
+
+
+def help_buttons():
+    """Help and Glossary at the top of the sidebar; each opens a centred window that fits the screen."""
+    a, b = st.columns(2)
+    wide = {"width": "stretch"} if _has_param(st.button, "width") else {"use_container_width": True}
+    if a.button("Help", icon=":material/help:", key="help_btn", **wide):
+        _help_window()
+    if b.button("Glossary", icon=":material/menu_book:", key="glossary_btn", **wide):
+        _glossary_window()

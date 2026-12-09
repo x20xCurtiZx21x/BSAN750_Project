@@ -62,7 +62,7 @@ def context() -> dict:
             "issues": [f"{sev}: {col}: {msg}" for sev, col, msg in r["issues"][:12]],
         }
     if s.get("timing"):
-        ctx["prediction_point"] = {"when": s.timing["point"], "columns_not_known_yet": list(s.timing["unavailable"])}
+        ctx["prediction_point"] = {"when": s.timing.get("point", ""), "columns_not_known_yet": list(s.timing["unavailable"])}
     if s.get("prep"):
         ctx["prep"] = {"dropped": s.prep["drop"], "treated_as_category": s.prep["as_category"]}
     if s.get("lab"):
@@ -74,6 +74,7 @@ def context() -> dict:
             for name, r in lab["results"].items()
         }
         ctx["split"] = {k: v for k, v in lab["split_info"].items()}
+        ctx["recommended_model"] = lab.get("recommended")
         ctx["chosen_model"] = lab["chosen"]
         t = lab["results"][lab["chosen"]].get("test")
         if t:
@@ -151,6 +152,114 @@ def complete(messages: list[dict], json_mode: bool = False, timeout: float | Non
     raise RuntimeError("The model kept rejecting the request.")
 
 
+def _column_samples(df, target: str) -> dict:
+    """Column name -> a few example values, for prompts about the columns."""
+    out = {}
+    for c in df.columns:
+        if c != target:
+            out[str(c)] = [str(v)[:40] for v in df[c].dropna().unique()[:4]]
+    return out
+
+
+def _match_columns(found, cols) -> dict:
+    """Map the model's column names back to the real ones, forgiving case, spacing, quotes and backticks.
+    Accepts {name: reason}, [name, ...] or [{"column": name, "reason": ...}, ...]."""
+    def norm(x):
+        return " ".join(str(x).strip().strip("`'\"").lower().replace("_", " ").split())
+    real = {norm(c): c for c in cols}
+    if isinstance(found, list):
+        found = {(f.get("column") or f.get("name")) if isinstance(f, dict) else f:
+                 (f.get("reason") or f.get("why") or "") if isinstance(f, dict) else "" for f in found}
+    if not isinstance(found, dict):
+        return {}
+    out = {}
+    for name, why in found.items():
+        c = real.get(norm(name))
+        if c is not None:
+            out[c] = str(why).strip() or "The AI coach thinks this is filled in after the prediction is made."
+    return out
+
+
+def _json(raw: str) -> dict:
+    try:
+        obj = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
+        return obj if isinstance(obj, dict) else {}
+    except ValueError:
+        return {}
+
+
+_LATE_RULES = (
+    "A model may only use details that are known at the moment a prediction is requested. Assume the most useful "
+    "moment for this kind of question: as early as possible, while there is still time to act on the prediction. "
+    "A column comes too late if it is filled in or keeps changing after that moment (assigned during the event, "
+    "recorded at or after the outcome, or a final total that grows over time)."
+)
+
+
+def suggest_late_columns(df, target: str, positive, dataset: str = "") -> dict:
+    """Ask the model when a prediction would be made and which columns aren't known yet at that moment.
+    Returns {"moment": "...", "columns": {column: one-sentence reason}}, limited to real columns."""
+    cols = _column_samples(df, target)
+    prompt = (
+        f"Dataset: {dataset or 'uploaded file'}. A beginner wants to predict whether `{target}` = {positive}. "
+        f"{_LATE_RULES}\n\nCOLUMNS (name: example values):\n{json.dumps(cols, ensure_ascii=False)}\n\n"
+        "Name the moment in a few plain words (e.g. 'when the booking is made'), then list ONLY the columns that "
+        "probably aren't known yet at that moment. Leave out columns known up front, and the target itself. Each "
+        "reason is one short, plain sentence a beginner understands, explaining when the value is filled in.\n"
+        'Reply as JSON: {"moment": "...", "columns": {"<exact column name>": "<reason>"}}'
+    )
+    out = _json(complete([{"role": "user", "content": prompt}], json_mode=True, timeout=45))
+    return {"moment": str(out.get("moment") or "").strip(), "columns": _match_columns(out.get("columns"), cols)}
+
+
+def discuss_late_columns(df, target: str, positive, moment: str, selected: list, question: str,
+                         dataset: str = "") -> dict:
+    """Answer a question about which columns to leave out for timing.
+    Returns {"answer": str, "add": {column: reason}, "remove": [column]}."""
+    cols = _column_samples(df, target)
+    prompt = (
+        f"Dataset: {dataset or 'uploaded file'}. A beginner wants to predict whether `{target}` = {positive}, "
+        f"{moment or 'as early as possible'}. {_LATE_RULES}\n\n"
+        f"COLUMNS (name: example values):\n{json.dumps(cols, ensure_ascii=False)}\n\n"
+        f"Currently marked as NOT known yet: {json.dumps(selected, ensure_ascii=False)}\n\n"
+        f"Their question: {question}\n\n"
+        "Answer in at most 4 plain sentences, no jargon. If you think columns should be added to or removed from the "
+        "list, name them; otherwise leave those empty.\n"
+        'Reply as JSON: {"answer": "...", "add": {"<exact column name>": "<one-sentence reason>"}, '
+        '"remove": ["<exact column name>"]}'
+    )
+    out = _json(complete([{"role": "user", "content": prompt}], json_mode=True, timeout=45))
+    add = _match_columns(out.get("add"), cols)
+    remove = _match_columns(out.get("remove") if isinstance(out.get("remove"), (list, dict)) else [], cols)
+    return {"answer": str(out.get("answer") or "").strip(),
+            "add": {c: w for c, w in add.items() if c not in selected},
+            "remove": [c for c in remove if c in selected]}
+
+
+def suggest_scenario(df, target: str, positive, dataset: str = "") -> dict:
+    """Ask the model what a user would do with a flagged case and what each outcome is roughly worth.
+    Returns the raw fields; core.decide.scenario() checks and fills them in."""
+    cols = _column_samples(df, target)
+    prompt = (
+        f"Dataset: {dataset or 'uploaded file'}. A beginner is building a model that predicts whether `{target}` = "
+        f"{positive}. When the model flags a case, they will take ONE practical action on it.\n\n"
+        f"COLUMNS (name: example values):\n{json.dumps(cols, ensure_ascii=False)}\n\n"
+        "Fill in, in plain words a beginner understands:\n"
+        "- yes_word: 1-3 words naming a 'yes' case, as an adjective or past participle (e.g. 'cancelled', "
+        "'churned', 'defaulted').\n"
+        "- case_noun: the singular noun for one row (e.g. 'booking', 'customer', 'loan').\n"
+        "- action: the most natural action, as a short verb phrase without a subject (e.g. 'ask for a deposit').\n"
+        "- gain, fp, fn: realistic, round dollar amounts per case: what acting on a real yes case gains, what acting "
+        "on a case that turns out 'no' costs (false alarm), and what missing a real yes case costs.\n"
+        "- gain_example, fp_example, fn_example: one short phrase each explaining that amount "
+        "(e.g. 'the room is resold').\n"
+        "- reaction: one short phrase on how people might react to the action itself "
+        "(e.g. 'a guest asked for a deposit may book elsewhere').\n"
+        'Reply as JSON with exactly these keys.'
+    )
+    return _json(complete([{"role": "user", "content": prompt}], json_mode=True, timeout=45))
+
+
 def ask(messages: list[dict], extra: str = "") -> str:
     """Send the conversation plus the current app context to the model."""
     ctx = json.dumps(context(), default=str)
@@ -183,7 +292,7 @@ def sidebar_label() -> str:
     ok, msg, _ = st.session_state.get("_llm_status", (None, "", 0))
     if ok is None:
         return "AI coach: key found"
-    return "AI coach is on" if ok else "AI coach isn't working right now. See the AI coach page."
+    return "AI coach is on" if ok else "AI coach isn't working right now. Open it for details."
 
 
 def md(text: str) -> str:
@@ -199,7 +308,7 @@ def friendly_error(e: Exception) -> str:
                 "Everything else in Glassbox still works.")
     if name == "RateLimitError" and "quota" in str(e).lower():
         return ("The OpenAI account behind this key has no credits left. Add credit at platform.openai.com → "
-                "Settings → Billing (a ChatGPT subscription doesn't include it), then click Test again. "
+                "Settings → Billing (a ChatGPT subscription doesn't include it), then ask again. "
                 "Everything else in Glassbox still works.")
     if name == "RateLimitError":
         return "OpenAI says the key is out of credits or over its rate limit. Wait a minute, or check the account's billing."

@@ -15,8 +15,9 @@ FAST = ["Logistic regression", "Gradient boosting"]
 def demo():
     df = data.load_demo()
     report = data.health_report(df, "Cancelled", "Yes")
-    point = data.DEMO_TIMING_DEFAULT
-    timing = {"point": point, "unavailable": data.DEMO_TIMING[point]["unavailable"]}
+    late = {**report["timing_suspects"], "Room type given": "", "Changes to the booking": "", "Special requests": "",
+            "Days on waiting list": ""}
+    timing = {"point": "", "unavailable": {c: w for c, w in late.items() if c in df.columns}}
     cfg = prep.suggest(df, "is_canceled", report, timing)
     return df, report, cfg
 
@@ -67,6 +68,65 @@ def test_choices_never_use_test_labels(demo, split):
         assert info["time_column"] == "arrival date"
         assert info["train_period"][0] >= "2015-07-01" and info["test_period"][1] <= "2017-08-31"
         assert info["train_period"][1] <= info["test_period"][0]
+
+
+def test_only_training_winner_receives_final_evaluation(upload, monkeypatch):
+    df, _, cfg = upload
+    X_train, X_test, y_train, y_test, info = models.make_split(df, "churned", "yes", cfg, 800, 0.25)
+    predict = models.Pipeline.predict_proba
+    score = models.metrics
+
+    for labels in (y_test, 1 - y_test):
+        events = []
+
+        def track_predictions(self, X, **kwargs):
+            if X is X_test:
+                events.append(("predict", self))
+            return predict(self, X, **kwargs)
+
+        def track_metrics(y, probabilities):
+            events.append(("final" if y is labels else "practice", None))
+            return score(y, probabilities)
+
+        monkeypatch.setattr(models, "make_split", lambda *args: (X_train, X_test, y_train, labels, info))
+        monkeypatch.setattr(models.Pipeline, "predict_proba", track_predictions)
+        monkeypatch.setattr(models, "metrics", track_metrics)
+        lab = models.train(df, "churned", "yes", cfg, FAST, tune=False)
+        winner = lab["chosen"]
+        result = lab["results"][winner]
+
+        assert winner == models.recommend(lab["results"])  # chosen from validation only
+        assert events == [("practice", None)] * len(FAST) + [("predict", result["model"]), ("final", None)]
+        assert [name for name, r in lab["results"].items() if "test_proba" in r or "test" in r] == [winner]
+
+        if labels is y_test:
+            original_winner = winner
+            original_auc = result["test"]["ROC AUC"]
+        else:
+            assert winner == original_winner
+            assert result["test"]["ROC AUC"] == pytest.approx(1 - original_auc)
+
+
+def test_recommendation_prefers_simpler_model_when_tied():
+    res = {"Logistic regression": {"cv_auc": 0.900, "cv_std": 0.004},
+           "Gradient boosting": {"cv_auc": 0.903, "cv_std": 0.004},
+           "Neural network": {"cv_auc": 0.904, "cv_std": 0.004}}
+    assert models.recommend(res) == "Logistic regression"  # all within the wobble: simplest wins
+    res["Gradient boosting"]["cv_auc"] = 0.95
+    assert models.recommend(res) == "Gradient boosting"    # a clear lead wins
+    trees = {"Random forest": {"cv_auc": 0.745, "cv_std": 0.006}, "Gradient boosting": {"cv_auc": 0.741, "cv_std": 0.006},
+             "Logistic regression": {"cv_auc": 0.727, "cv_std": 0.006}}
+    assert models.recommend(trees) == "Random forest"      # equally complex: the higher score wins
+
+
+def test_quick_look_only_uses_training_cases(upload, monkeypatch):
+    df, _, cfg = upload
+    seen = []
+    real = models.cross_validate
+    monkeypatch.setattr(models, "cross_validate", lambda pipe, X, y, **kw: (seen.append(set(X.index)), real(pipe, X, y, **kw))[1])
+    q = models.quick_look(df, "churned", "yes", cfg, sample=2000, test_size=0.25)
+    _, X_test, _, _, _ = models.make_split(df, "churned", "yes", cfg, 2000, 0.25)
+    assert q["pick"] in models.ZOO and all(not (s & set(X_test.index)) for s in seen)
 
 
 def test_cutoff_comes_from_validation(demo):
@@ -147,3 +207,15 @@ def test_ai_written_code_is_checked_and_sandboxed(demo):
     assert list(out.columns) == ["Hotel", "Cancelled"] and len(out) == 2
     with pytest.raises(TimeoutError):
         analyst.run("result = sum(i for i in range(10**12))", df.head(), time_limit=2)
+
+
+def test_warns_when_scores_are_too_good(demo):
+    from core import coach
+
+    df, report, cfg = demo
+    leaky = {**cfg, "drop": [c for c in cfg["drop"] if c != "Booking status"]}  # let the answer back in
+    lab = models.train(df, "Cancelled", "Yes", leaky, ["Logistic regression"], sample=3000, tune=False)
+    warning = coach.too_good(lab, report, leaky)
+    assert warning and "Booking status" in warning
+    honest = models.train(df, "Cancelled", "Yes", cfg, ["Logistic regression"], sample=3000, tune=False)
+    assert coach.too_good(honest, report, cfg) is None

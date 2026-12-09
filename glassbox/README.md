@@ -8,42 +8,105 @@ BSAN 750 final group project, Fall 2026 · Ben, Esteban, Mason, Chase
 
 ---
 
-## Quick start
+## How to run it
 
-You need Python 3.9 or newer. Open a terminal **in the `glassbox` folder** (the one with `app.py` in it).
+### 1. One-time setup
 
-**Mac**
+**Install Python** (3.9 or newer; 3.11 or newer recommended) if you don't have it:
+- **Mac:** open Terminal and type `python3 --version`. If you see a version number, you're set. Otherwise install it from [python.org/downloads](https://www.python.org/downloads/).
+- **Windows:** install it from [python.org/downloads](https://www.python.org/downloads/). In the installer, **tick "Add python.exe to PATH"** before clicking Install. Then open PowerShell and check with `py --version`.
+
+**Get the code:** on the GitHub page click **Code → Download ZIP** and unzip it, or, if you use Git:
 
 ```bash
-python3 -m venv .venv               # one time
-source .venv/bin/activate
-pip install -r requirements.txt     # one time
-streamlit run app.py
+git clone https://github.com/x20xCurtiZx21x/BSAN750_Project.git
 ```
 
-**Windows (PowerShell)**
+**Install the app's packages** (takes a few minutes the first time). Open a terminal *in the `glassbox` folder*, the one that contains `app.py`:
+
+<table><tr><th>Mac (Terminal)</th><th>Windows (PowerShell)</th></tr><tr><td>
+
+```bash
+cd path/to/BSAN750_Project/glassbox
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+</td><td>
 
 ```powershell
-py -3 -m venv .venv                 # one time
+cd path\to\BSAN750_Project\glassbox
+py -3 -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -r requirements.txt     # one time
+pip install -r requirements.txt
+```
+
+</td></tr></table>
+
+Tip: type `cd ` (with a space), then drag the `glassbox` folder onto the terminal window to fill in its path.
+
+### 2. Start the app (every time)
+
+<table><tr><th>Mac (Terminal)</th><th>Windows (PowerShell)</th></tr><tr><td>
+
+```bash
+cd path/to/BSAN750_Project/glassbox
+source .venv/bin/activate
 streamlit run app.py
 ```
 
-If PowerShell refuses to run `Activate.ps1`, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, or use Command Prompt with `.venv\Scripts\activate.bat`.
+</td><td>
 
-The app opens at http://localhost:8501. Stop it with `Ctrl+C`. Next time you only need the activate line and `streamlit run app.py`.
+```powershell
+cd path\to\BSAN750_Project\glassbox
+.venv\Scripts\Activate.ps1
+streamlit run app.py
+```
 
-### Turn on the AI coach (optional)
+</td></tr></table>
 
-Copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml` and fill in the key:
+The app opens in your browser at http://localhost:8501. To stop it, click the terminal window and press `Ctrl+C` (on Mac too).
+
+### 3. Turn on the AI coach (optional)
+
+The app works fully without this; it only adds the floating **Ask the AI coach** button's answers. You need an OpenAI API key with credit on the account (a ChatGPT subscription does not include API credit).
+
+<table><tr><th>Mac (Terminal)</th><th>Windows (PowerShell)</th></tr><tr><td>
+
+```bash
+cp .streamlit/secrets.toml.example .streamlit/secrets.toml
+open -e .streamlit/secrets.toml
+```
+
+</td><td>
+
+```powershell
+copy .streamlit\secrets.toml.example .streamlit\secrets.toml
+notepad .streamlit\secrets.toml
+```
+
+</td></tr></table>
+
+Replace `sk-...` with your key, save, and restart the app. The file should contain:
 
 ```toml
 OPENAI_API_KEY = "sk-..."
 OPENAI_MODEL = "gpt-4o-mini"
 ```
 
-Restart the app. The **AI coach** page shows whether the connection works and which model is in use. If the key cannot use the configured model, Glassbox switches to one it can. `secrets.toml` is git-ignored, so the key never reaches GitHub. Everything else, including the Coach boxes, works without a key.
+If the key can't use the configured model, Glassbox switches to one it can. `secrets.toml` is git-ignored, so the key never ends up on GitHub.
+
+### If something goes wrong
+
+| Problem | Fix |
+|---|---|
+| `command not found: streamlit` / `streamlit is not recognized` | The environment isn't active. Run the `source .venv/bin/activate` (Mac) or `.venv\Scripts\Activate.ps1` (Windows) line again. |
+| `No such file or directory: requirements.txt` or `app.py` | You are in the wrong folder. `cd` into the `glassbox` folder (the one with `app.py`). |
+| Windows: "running scripts is disabled on this system" | Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once (answer Y), or use Command Prompt and `.venv\Scripts\activate.bat`. |
+| Windows: `py` is not recognized | Reinstall Python and tick "Add python.exe to PATH", or try `python` instead of `py -3`. |
+| "Port 8501 is already in use" | The app is already running in another terminal. Use that one, or stop it with `Ctrl+C`. |
+| The AI coach says the account has no credit | Add credit at platform.openai.com → Settings → Billing, then ask again. |
 
 ### Deploy on Streamlit Community Cloud
 
@@ -54,37 +117,56 @@ Restart the app. The **AI coach** page shows whether the connection works and wh
 
 ### Run the checks
 
+Run these from the `glassbox` folder. The tests don't need an API key and take about 30 seconds.
+
+<table><tr><th>Mac (Terminal)</th><th>Windows (PowerShell)</th></tr><tr><td>
+
 ```bash
-pip install pytest
-python -m pytest -q        # about 30 seconds
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+python -m pytest -q
 ```
 
-`tests/test_workflow.py` runs the whole workflow without the interface: leakage and timing checks, both split types, cutoff selection, the what-if search on many cases, odd CSV formats, an uploaded dataset end to end, and the safety checks on AI-written code.
+</td><td>
+
+```powershell
+.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+</td></tr></table>
+
+GitHub Actions runs the same tests on Python 3.11 to 3.14 for every pull request into `main`.
+
+`tests/test_workflow.py` runs the whole workflow without the interface: leakage and timing checks, both split types, cutoff selection, the what-if search on many cases, odd CSV formats, an uploaded dataset end to end, the check that only the chosen model is scored on the test set, the too-good-to-be-true warning, and the safety checks on AI-written code.
 
 ---
 
 ## The workflow
+
+The screen has three parts: the **step list** on the left (with progress ticks; click a step to jump to it), the **workflow** in the middle as one page you scroll down (each step appears once the one before it is done), and the floating **AI coach** in the bottom-right corner.
 
 | Step | Page | What it does |
 |---|---|---|
 | 0 | **Start** | Load the demo dataset or upload a CSV (comma, semicolon or tab separated; UTF-8 or Excel encoding) |
 | 1 | **Check your data** | Pick what to predict and which answer to catch. Health report (missing values, duplicates, imbalance, ID columns). **Leakage detector** for columns that are too good to be true, or that have a large group with a 0% or 100% rate. **Prediction point**: when the prediction is made, and which columns are not known yet at that moment. Quick exploration chart |
 | 2 | **Choose the inputs** | Suggested column drops, each with its reason; ID codes treated as categories; text dates and calendar years left out; one-hot encoding. Everything is fitted on training rows only |
-| 3 | **Train and compare** | Removes exact duplicates, sets aside a "final exam" (most recent cases, or random), and tunes logistic regression, random forest, gradient boosting and a neural network in 3-fold "practice rounds" (cross-validation). Models are **compared on the practice rounds only**; the chosen model then sits **one final exam** on the untouched cases |
+| 3 | **Train and compare** | Removes exact duplicates, sets aside a test set (most recent cases, or random), and tunes logistic regression, random forest, gradient boosting and a neural network with 3-fold cross-validation. Models are **compared on validation only**, and Glassbox **recommends one**: the best validation score, unless a simpler model is within the wobble between rounds. The model you take forward is then **tested once** on the untouched cases |
 | 4 | **See why** | What the model pays attention to (permutation importance), plus **"Look at one case"**: why this case got its score (odds multipliers per feature) and the single change that would flip the decision |
-| 5 | **Decide** | Enter the dollar value of a catch, a false alarm and a miss. The action threshold is **chosen in the practice rounds** (out-of-fold predictions), then checked on the final exam, with the break-even chance, a what-if-my-amounts-are-off check, a downloadable decision memo and the list of flagged cases |
-| ✨ | **AI coach** | Chat about your results; **Ask your data** (the AI writes pandas code that Glassbox checks and runs); a transparent view of exactly what the AI sees |
+| 5 | **Decide** | Enter the dollar value of a catch, a false alarm and a miss. The action threshold is **chosen in validation** (out-of-fold predictions), then checked on the test set, with the break-even chance, a what-if-my-amounts-are-off check, a downloadable decision memo and the list of flagged cases |
+| ✨ | **AI coach** (floating, bottom right) | Chat about your results; **Ask your data** (the AI writes pandas code that Glassbox checks and runs); a transparent view of exactly what the AI sees |
 
 ### How the evaluation stays honest
 
 1. Exact duplicate rows are removed **before** splitting, so the same booking cannot sit in both training and test.
 2. The test rows are held out first. When the data has dates, they are the **most recent** rows, because the model will be used to score future cases.
-3. Every choice is made inside the training rows with 3-fold cross-validation (the "practice rounds"): the tuning setting, the model, and the action threshold (using out-of-fold predictions, where each row is scored by a model that never saw it).
-4. Only then is the chosen model scored on the test set (the "final exam"), once.
+3. Every choice is made inside the training rows with 3-fold cross-validation (validation): the tuning setting, the model, and the action threshold (using out-of-fold predictions, where each row is scored by a model that never saw it).
+4. Only then is the chosen model scored on the test set, once.
 
 ### How the AI is kept honest and safe
 
-- It only receives numbers Glassbox computed (shown on the *What the AI can see* tab) plus what the Coach boxes said, never the raw rows.
+- It only receives numbers Glassbox computed (shown under *What the AI can see* in the coach panel) plus what the Coach cards said, never the raw rows.
 - It is told to separate validation from test results and to treat dollar figures as scenarios, not proof.
 - **Ask your data:** the AI's code is shown to the user and checked against an allow-list (no imports, files, network or private attributes). It then runs in a separate Python process, on a copy of the data, with a 20-second limit. If the code fails, the AI gets one chance to fix it.
 
@@ -97,12 +179,12 @@ python -m pytest -q        # about 30 seconds
 | Time | Page | What to show |
 |---|---|---|
 | 0:00 | Start | The problem: about a third of bookings cancel. Click **Start with the example** |
-| 0:45 | Check your data | The leakage detector catches *Booking status* (it literally says "Cancelled") and its date. *Parking spaces* is flagged: none of the 7,383 bookings with one parking space cancelled, so it is recorded at arrival. Under *When would you use the prediction?* choose **When the booking is made**, which also rules out room assignment, booking changes, special requests and waiting-list days. *Optional:* Ask your data "cancellation rate by deposit type" |
+| 0:45 | Check your data | The leakage detector catches *Booking status* (it literally says "Cancelled") and its date. Under *When would you use the prediction?* the AI coach has already read the column names, assumes the prediction is made when the booking comes in, and pre-selects what isn't known yet (room given, changes, special requests, waiting-list days). *Parking spaces* is also flagged from the data itself: none of the 7,383 bookings with one were cancelled. Open **Ask the AI coach about this list** and ask "Is there anything else I should take out?" *Optional:* Ask your data "cancellation rate by deposit type" |
 | 2:30 | Choose the inputs | Each left-out column has its reason, including *Arrival year* (a future booking always has a later year). Save and continue |
-| 3:15 | Train and compare | Explain practice rounds vs. final exam, then train (about a minute; instant on a re-run). 31,994 duplicates removed. Gradient boosting and random forest are effectively tied in practice (ranking score 0.858 vs. 0.857). The final exam on April to August 2017 gives 0.80: lower, because patterns shift over time. With random exam cases, practice and exam agree (0.85 and 0.85) |
+| 3:15 | Train and compare | Explain validation vs. test, then train (about a minute; instant on a re-run). 31,994 duplicates removed. Point out the recommendation card: it names the model to use and explains why (best validation score, or the simpler of two tied models). The test on April to August 2017 gives about 0.83, lower than validation (0.90), because patterns shift over time. With random test cases, validation and test agree (0.85 and 0.85) |
 | 5:00 | See why | *Country*, *Travel agent ID* and *Days booked in advance* carry most of the signal. Open *A close call* and read its what-if |
-| 6:30 | Decide | $60 gained per caught cancellation, $25 per false alarm, $90 per missed one. The practice rounds pick a **13% action threshold** (break-even is 14%). On the final-exam bookings that is worth about **$10,600 per 1,000 bookings, $25,000 more than the 50% default**. Stress: these are scenarios built from the entered costs, since past data cannot show how guests react to a deposit request. Show the memo |
-| 8:00 | AI coach | Ask "Why is the final exam score lower than the practice score?" The answer refers to the app's actual numbers |
+| 6:30 | Decide | $60 gained per caught cancellation, $25 per false alarm, $90 per missed one. Validation picks a **13% action threshold** (break-even is 14%). On the test bookings that is worth about **$10,600 per 1,000 bookings, $25,000 more than the 50% default**. Stress: these are scenarios built from the entered costs, since past data cannot show how guests react to a deposit request. Show the memo |
+| 8:00 | AI coach | Click **Ask the AI coach** and ask "Why is the test score lower than the validation score?" The answer uses the app's actual numbers. In *Ask your data*, try "How often are bookings cancelled for each deposit type?" and open the code the AI wrote |
 
 Numbers can vary slightly between computers and library versions.
 
@@ -110,24 +192,25 @@ Numbers can vary slightly between computers and library versions.
 
 ### Design
 
-Plain words first, technical terms second: "practice rounds (cross-validation)", "final exam (test set)", "ranking score (AUC)", "action threshold". A glossary sits in the sidebar. The look follows Apple's conventions: system font, light grey canvas with white cards, one blue accent, pill-shaped buttons and Material icons instead of emoji (theme in `.streamlit/config.toml`, CSS in `core/ui.py`).
+Plain words first, technical terms second: "validation (cross-validation)", "test set", "ranking score (AUC)", "action threshold". A glossary sits in the sidebar. The look follows Apple's conventions: system font, light grey canvas with white cards, one blue accent, pill-shaped buttons and Material icons instead of emoji (theme in `.streamlit/config.toml`, CSS in `core/ui.py`).
 
 ## Project structure
 
 ```
-app.py               navigation + sidebar progress
-steps/               one file per page
+app.py               the one-page layout: runs the sections in order, draws the step list
+steps/               one file per section (home, data_check, prep, model_lab, explain, decide)
+                     plus assistant.py, the floating AI coach
 core/                the logic, independent of the UI
   data.py            loading, health report, leakage detector, prediction-point options, dates
   prep.py            preprocessing choices and the sklearn ColumnTransformer
   models.py          split, model zoo, cross-validated tuning and selection, final test check
   explain.py         permutation importance, per-row walkthrough, what-if
   decide.py          cost-based cutoff, break-even, sensitivity
-  coach.py           the Coach boxes and the decision memo (rule-based, no AI needed)
+  coach.py           the Coach cards and the decision memo (rule-based, no AI needed)
   llm.py             OpenAI calls (model fallback, error messages), chat and Ask-your-data UI
   analyst.py         safety checks and sandboxed execution for AI-written code
   state.py           shared session state; changing a step resets later steps
-  ui.py              shared page helpers
+  ui.py              look and feel (Apple-style CSS), cards, charts, Coach card, glossary
 data/                demo dataset
 tests/               workflow checks (pytest)
 ```

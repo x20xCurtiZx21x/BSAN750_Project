@@ -16,7 +16,6 @@ DEMO = {
     "file": DATA_DIR / "hotel_bookings.csv.gz",
     "target": "Cancelled",
     "positive": "Yes",
-    "yes_label": "cancelled",
     "question": "Which bookings are likely to be cancelled, and should the hotel ask for a deposit or overbook?",
 }
 
@@ -68,31 +67,6 @@ DEMO_VALUES = {  # one-to-one relabelling, so no two groups are merged
                      "Contract": "Contract", "Group": "Group"},
     "Booking status": {"Canceled": "Cancelled", "Check-Out": "Stayed", "No-Show": "No-show"},
 }
-
-# When is the prediction made? Each option lists the columns the hotel would NOT know yet at that moment.
-_ROOM = ("Rooms are assigned at check-in. Bookings that never arrive keep the type they booked, so a different room is "
-         "a sign the guest showed up.")
-_PARKING = ("Not one of the 7,000+ bookings with a parking space was cancelled, which suggests parking is recorded "
-            "when the guest arrives.")
-DEMO_TIMING = {
-    "When the booking is made": {
-        "summary": "Score each booking the moment it comes in, so the hotel can ask for a deposit right away.",
-        "unavailable": {
-            "Room type given": _ROOM,
-            "Parking spaces": _PARKING,
-            "Changes to the booking": "Counts changes made after the booking, up to check-in or cancellation.",
-            "Special requests": "Requests can be added any time after the booking.",
-            "Days on waiting list": "Only known once the booking is confirmed, which can be days later.",
-        },
-    },
-    "Shortly before arrival": {
-        "summary": "Score bookings about a week before arrival, to decide on overbooking.",
-        "unavailable": {"Room type given": _ROOM, "Parking spaces": _PARKING},
-        "caveat": "This dataset stores the *final* number of changes and special requests. A week before arrival, "
-                  "the hotel would only know the count so far, so results for this option are somewhat optimistic.",
-    },
-}
-DEMO_TIMING_DEFAULT = "When the booking is made"
 
 MONTHS = {m: i for i, m in enumerate(["January", "February", "March", "April", "May", "June", "July", "August",
                                          "September", "October", "November", "December"], 1)}
@@ -249,16 +223,16 @@ def health_report(df: pd.DataFrame, target: str, positive, sample: int = 20000, 
             if len(t):
                 v, row = t["size"].idxmax(), t.loc[t["size"].idxmax()]
                 share = "All" if row["mean"] == 1 else "None"
-                suspects[c] = (f"{share} of the {int(row['size']):,} rows with `{c}` = {v} have {target} = {positive}. "
-                               "When a big group *never* (or *always*) has the outcome, the value is often recorded at "
-                               "or after the outcome. Check when it is filled in.")
+                suspects[c] = (f"{share} of the {int(row['size']):,} rows where `{c}` is {v} have {target} = "
+                               f"{positive}. A big group that always (or never) has the outcome often means the value "
+                               "is recorded at or after it.")
                 issues.append(("medium", c, suspects[c]))
 
     dup = int(df.duplicated().sum())
     if dup / len(df) > 0.01:
         issues.append(("medium", "(all columns)", f"{dup:,} rows ({dup / len(df):.0%}) are exact copies of another row. They "
                        "may be genuine (identical group bookings, say), but a copy that ends up in both the learning "
-                       "data and the final exam makes the model look better than it is. Glassbox removes them."))
+                       "data and the test set makes the model look better than it is. Glassbox removes them."))
 
     pos_rate = float(y_full.mean())
     if pos_rate < 0.1 or pos_rate > 0.9:
@@ -339,21 +313,49 @@ def time_key(df: pd.DataFrame, exclude=()):
     return None
 
 
-def rate_by(df: pd.DataFrame, col: str, target: str, positive, bins: int = 8, top: int = 12) -> pd.DataFrame:
-    """Positive rate by category (or by bin for numbers), for the quick-EDA chart."""
+def rate_by(df: pd.DataFrame, col: str, target: str, positive, bins: int = 6, top: int = 12) -> pd.DataFrame:
+    """Rate of the answer by category, or by range for numbers, for the explore chart.
+    Rows come back in a natural order: number ranges from low to high, categories from highest rate to lowest."""
     y = binary_target(df, target, positive)
     s = df[col]
     if is_numeric(s) and s.nunique() > top:
-        cuts = pd.qcut(s, q=bins, duplicates="drop")
-        top_ = float(s.abs().max())
-        dec = 0 if top_ >= 10 else 1 if top_ >= 1 else 2  # same precision for every bin
-        lo_ = float(s.min())
-        groups = cuts.map(lambda iv: "(missing)" if pd.isna(iv) else
-                          f"{max(iv.left, lo_):,.{dec}f} to {iv.right:,.{dec}f}").astype(str)
+        v = s.dropna()
+        biggest = float(v.abs().max()) if len(v) else 0.0
+        dec = 0 if biggest >= 10 else 1 if biggest >= 1 else 2  # same precision for every range
+        fmt = lambda x: f"{x:,.{dec}f}"  # noqa: E731
+        groups = pd.Series("(missing)", index=s.index, dtype=object)
+        order = []
+        rest = v
+        mode = v.mode().iloc[0]
+        if (v == mode).mean() >= 0.25:  # a spike (e.g. most guests have 0 past cancellations) gets its own bar
+            groups[v.index[v == mode]] = fmt(mode)
+            order.append((float(mode), fmt(mode)))
+            rest = v[v != mode]
+        if rest.nunique() > 1:
+            cuts = pd.qcut(rest, q=min(bins, rest.nunique()), duplicates="drop")
+            lo_ = float(rest.min())
+            for iv in cuts.cat.categories:
+                label = f"{fmt(max(iv.left, lo_))} to {fmt(iv.right)}"
+                order.append((float(iv.left), label))
+            labels = cuts.map(lambda iv: f"{fmt(max(iv.left, lo_))} to {fmt(iv.right)}").astype(object)
+            groups[rest.index] = labels.to_numpy()
+        elif len(rest):
+            groups[rest.index] = fmt(rest.iloc[0])
+            order.append((float(rest.iloc[0]), fmt(rest.iloc[0])))
+        out = pd.DataFrame({"group": groups, "y": y}).groupby("group")["y"].agg(["mean", "size"])
+        out = out.rename(columns={"mean": "rate", "size": "rows"}).reset_index()
+        rank = {label: i for i, (_, label) in enumerate(sorted(order))}
+        out["order"] = out["group"].map(rank).fillna(len(rank))
+        return out.sort_values("order").drop(columns="order").reset_index(drop=True)
+    if is_numeric(s):  # 2 children, not 2.0
+        groups = s.map(lambda x: "(missing)" if pd.isna(x) else f"{int(x)}" if float(x).is_integer() else f"{x:g}")
     else:
         groups = s.astype("string").fillna("(missing)")
-        keep = groups.value_counts().index[:top]
-        groups = groups.where(groups.isin(keep), "(other)")
-    out = pd.DataFrame({"group": groups, "y": y}).groupby("group", observed=True)["y"].agg(["mean", "size"])
+    keep = groups.value_counts().index[:top]
+    groups = groups.where(groups.isin(keep), "(other)")
+    out = pd.DataFrame({"group": groups.astype(object), "y": y}).groupby("group")["y"].agg(["mean", "size"])
     out = out.rename(columns={"mean": "rate", "size": "rows"}).reset_index()
-    return out.sort_values("rate", ascending=False)
+    if is_numeric(s):  # few distinct numbers (children, nights): keep them in number order
+        out["_n"] = pd.to_numeric(out["group"], errors="coerce")
+        return out.sort_values("_n", na_position="last").drop(columns="_n").reset_index(drop=True)
+    return out.sort_values("rate", ascending=False).reset_index(drop=True)
