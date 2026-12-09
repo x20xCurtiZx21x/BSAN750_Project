@@ -9,23 +9,18 @@ ui.header(4, "See why", "What does the model pay attention to overall, and why d
 ui.require(state.get("lab") is not None)
 lab, target, positive = state.get("lab"), state.get("target"), state.get("positive")
 yes = state.yes_label()
-res = lab["results"]
 name = lab["chosen"]
-if len(res) > 1:
-    with st.expander("Look at a different model", icon=":material/swap_horiz:"):
-        name = st.selectbox("Model", list(res), index=list(res).index(lab["chosen"]))
-model = res[name]["model"]
+result = lab["results"][name]
+st.markdown(f"**Selected model:** {name}")
+model = result["model"]
 X_test, y_test = lab["X_test"], lab["y_test"]
 
 # ---------------------------------------------------------------- overall
 st.subheader("What the model pays attention to")
-key = f"importance::{name}"
-if key not in lab:
+if "importance" not in lab:
     with st.spinner("Scrambling each detail in turn to see how much the model needs it…"):
-        lab[key] = explain.global_importance(model, X_test, y_test)
-imp = lab[key]
-if name == lab["chosen"]:
-    lab["importance"] = imp  # shared with the AI coach
+        lab["importance"] = explain.global_importance(model, X_test, y_test)
+imp = lab["importance"]
 top = imp.head(12)
 ui.chart(alt.Chart(top).mark_bar(color=ui.BLUE, cornerRadiusEnd=4).encode(
     x=alt.X("AUC drop:Q", title="How much worse the model gets without it"),
@@ -37,7 +32,7 @@ ui.coach(**coach.explain(imp, name), page="Explain")
 
 # ---------------------------------------------------------------- one case
 st.subheader("Look at one case")
-proba = res[name]["test_proba"]
+proba = result["test_proba"]
 threshold = (state.get("decision") or {}).get("threshold", 0.5)
 order = np.argsort(proba)
 modes = ["A close call", "Most likely", "Least likely", "A random one"]

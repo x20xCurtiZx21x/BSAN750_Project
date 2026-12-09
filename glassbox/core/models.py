@@ -154,26 +154,33 @@ def train(df, target, positive, cfg, names, sample=20000, test_size=0.25, split=
             "model": model, "param": param, "best": best, "curve": curve,
             "cv_auc": cv_auc, "cv_std": cv_std,
             "oof": oof, "val": metrics(y_train, oof),
-            "test_proba": model.predict_proba(X_test)[:, 1],  # scored now, judged only in the final check
             "seconds": time.time() - t0,
         }
-    if progress:
-        progress(1.0, "Done")
     best_name = max(results, key=lambda n: results[n]["cv_auc"])
     lab = {"results": results, "best": best_name, "chosen": None, "X_train": X_train, "X_test": X_test,
            "y_train": y_train, "y_test": y_test, "base_rate": float(y_train.mean()), "split_info": info,
            "settings": {"sample": sample, "test_size": test_size, "split": split, "dedupe": dedupe,
                         "tune": tune, "cv": cv}}
     choose(lab, best_name)
+    if progress:
+        progress(1.0, "Done")
     return lab
 
 
 def choose(lab: dict, name: str) -> dict:
     """Carry one model forward and run its final check on the test set."""
-    lab["chosen"] = name
     r = lab["results"][name]
     if "test" not in r:
-        r["test"] = metrics(lab["y_test"], r["test_proba"])
+        proba = r["model"].predict_proba(lab["X_test"])[:, 1]
+        r["test"] = metrics(lab["y_test"], proba)
+        r["test_proba"] = proba
+    if lab["chosen"] != name:
+        for other_name, other in lab["results"].items():
+            if other_name != name:
+                other.pop("test_proba", None)
+                other.pop("test", None)
+        lab.pop("importance", None)
+    lab["chosen"] = name
     return r["test"]
 
 
@@ -230,7 +237,7 @@ def train_cached(df, target, positive, cfg, names, progress=None, **settings) ->
             while len(_TRAINED) > 6:
                 _TRAINED.popitem(last=False)
     lab = dict(lab)
-    lab["results"] = {n: {k: v for k, v in r.items() if k != "test"} for n, r in lab["results"].items()}
+    lab["results"] = {name: dict(result) for name, result in lab["results"].items()}
     lab = {k: v for k, v in lab.items() if not str(k).startswith("importance")}
     choose(lab, lab["best"])
     return lab

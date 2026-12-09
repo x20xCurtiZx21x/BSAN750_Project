@@ -61,8 +61,8 @@ with right, ui.card("upload"):
 st.write("")
 st.caption(":material/school: Every step ends with a **Coach** card: why the step matters, what your results say, and "
            "what they can't tell you. "
-           + (":material/auto_awesome: Questions? Ask the **AI coach** in the bottom-right corner." if llm.available()
-              else "Add an OpenAI key to switch on the AI coach in the bottom-right corner."))
+           + (":material/auto_awesome: Questions? Select **Ask the AI coach**." if llm.available()
+              else "Add an OpenAI key to enable the **AI coach**."))
 
 if state.get("df") is not None:
     st.success(f"**{state.get('dataset_name')}** is loaded: {len(state.get('df')):,} rows and "

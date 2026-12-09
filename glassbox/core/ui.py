@@ -79,6 +79,19 @@ div.st-key-chatpanel { position: fixed !important; right: 28px; bottom: 86px; z-
     padding: 1rem 1.15rem 1.1rem 1.15rem; box-shadow: 0 2px 6px rgba(0,0,0,0.06), 0 18px 50px rgba(0,0,0,0.18); }
 div.st-key-chatpanel p, div.st-key-chatpanel li { font-size: 0.93rem; }
 
+@media (max-width: 768px) {
+    .block-container { padding: 4.5rem 1rem 5rem; }
+    .gb-hero h1 { font-size: 2.75rem !important; }
+    div.st-key-chatfab, div.st-key-chatpanel {
+        position: static !important; width: 100% !important; z-index: auto;
+    }
+    div.st-key-chatfab button { box-shadow: none; }
+    div.st-key-chatpanel {
+        max-height: none; overflow: visible; border: 1px solid #e5e5ea;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+    }
+}
+
 /* sidebar */
 [data-testid="stSidebar"] { border-right: 1px solid #e5e5ea; }
 [data-testid="stSidebarNav"] a span { font-size: 0.95rem; }
