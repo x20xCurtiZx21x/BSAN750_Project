@@ -69,6 +69,43 @@ def test_choices_never_use_test_labels(demo, split):
         assert info["train_period"][1] <= info["test_period"][0]
 
 
+def test_only_training_winner_receives_final_evaluation(upload, monkeypatch):
+    df, _, cfg = upload
+    X_train, X_test, y_train, y_test, info = models.make_split(df, "churned", "yes", cfg, 800, 0.25)
+    predict = models.Pipeline.predict_proba
+    score = models.metrics
+
+    for labels in (y_test, 1 - y_test):
+        events = []
+
+        def track_predictions(self, X, **kwargs):
+            if X is X_test:
+                events.append(("predict", self))
+            return predict(self, X, **kwargs)
+
+        def track_metrics(y, probabilities):
+            events.append(("final" if y is labels else "practice", None))
+            return score(y, probabilities)
+
+        monkeypatch.setattr(models, "make_split", lambda *args: (X_train, X_test, y_train, labels, info))
+        monkeypatch.setattr(models.Pipeline, "predict_proba", track_predictions)
+        monkeypatch.setattr(models, "metrics", track_metrics)
+        lab = models.train(df, "churned", "yes", cfg, FAST, tune=False)
+        winner = lab["chosen"]
+        result = lab["results"][winner]
+
+        assert winner == max(FAST, key=lambda name: lab["results"][name]["cv_auc"])
+        assert events == [("practice", None)] * len(FAST) + [("predict", result["model"]), ("final", None)]
+        assert [name for name, r in lab["results"].items() if "test_proba" in r or "test" in r] == [winner]
+
+        if labels is y_test:
+            original_winner = winner
+            original_auc = result["test"]["ROC AUC"]
+        else:
+            assert winner == original_winner
+            assert result["test"]["ROC AUC"] == pytest.approx(1 - original_auc)
+
+
 def test_cutoff_comes_from_validation(demo):
     df, _, cfg = demo
     lab = models.train(df, "Cancelled", "Yes", cfg, FAST, sample=4000, tune=False)
