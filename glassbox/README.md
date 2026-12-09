@@ -54,10 +54,25 @@ Restart the app. The **AI coach** page shows whether the connection works and wh
 
 ### Run the checks
 
-```bash
-pip install pytest
-python -m pytest -q        # about 30 seconds
+Run these commands from the `glassbox` folder. The test suite does not require an API key.
+
+**Windows (PowerShell)**
+
+```powershell
+py -3 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.venv\Scripts\python.exe -m pytest -q
 ```
+
+**macOS**
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m pytest -q
+```
+
+GitHub Actions runs the suite on Python 3.9 through 3.14.
 
 `tests/test_workflow.py` runs the whole workflow without the interface: leakage and timing checks, both split types, cutoff selection, the what-if search on many cases, odd CSV formats, an uploaded dataset end to end, and the safety checks on AI-written code.
 
