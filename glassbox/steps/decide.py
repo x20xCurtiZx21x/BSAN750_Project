@@ -26,14 +26,21 @@ with ui.card("values"):
                + "Rough guesses are fine; you'll see how much they matter.")
     if sc.get("error"):
         st.caption("The AI coach couldn't suggest amounts right now, so neutral ones are filled in. " + sc["error"])
-    c1, c2, c3 = st.columns(3)
-    hint = lambda text: f"For example: {text}." if text else None  # noqa: E731
-    gain_tp = c1.number_input(f"Caught a real “{yes}” {case}: you gain ($)", 0.0, value=float(sc["gain"]), step=5.0,
-                              format="%.0f", key="cost_gain", help=hint(sc["gain_example"]))
-    cost_fp = c2.number_input("False alarm: it costs ($)", 0.0, value=float(sc["fp"]), step=5.0, format="%.0f",
-                              key="cost_fp", help=hint(sc["fp_example"]))
-    cost_fn = c3.number_input(f"Missed a real “{yes}” {case}: it costs ($)", 0.0, value=float(sc["fn"]), step=5.0,
-                              format="%.0f", key="cost_fn", help=hint(sc["fn_example"]))
+    # three equal tiles: a one-line heading, the amount, then what it means (so the boxes line up)
+    tiles = [("cost_gain", "gain", ":green[:material/check_circle:] **Caught it:** you gain",
+              f"You acted, and it was a real “{yes}” {case}.", sc["gain_example"]),
+             ("cost_fp", "fp", ":orange[:material/notifications:] **False alarm:** it costs",
+              f"You acted, but it wasn't a “{yes}” {case}.", sc["fp_example"]),
+             ("cost_fn", "fn", ":red[:material/cancel:] **Missed it:** it costs",
+              f"You didn't act, and it was a real “{yes}” {case}.", sc["fn_example"])]
+    amounts = []
+    for col, (key_, field, head, meaning, example) in zip(st.columns(3, gap="medium"), tiles):
+        with col:
+            st.markdown(head)
+            amounts.append(st.number_input(f"{head} ($)", 0.0, value=float(sc[field]), step=5.0, format="%.0f",
+                                           key=key_, label_visibility="collapsed"))
+            st.caption(meaning + (f" For example, {example}." if example else ""))
+    gain_tp, cost_fp, cost_fn = amounts
 
 # the threshold is chosen in validation (each case scored by a model that didn't learn from it) ...
 y_val, p_val = lab["y_train"].to_numpy(), r["oof"]
