@@ -67,13 +67,23 @@ QUICK_ROWS = 3000
 _QUICK = OrderedDict()
 
 
+def _cfg_key(cfg: dict) -> str:
+    """What in the prep settings changes the model: which columns are dropped, not their order or the wording of
+    the reasons (the AI coach words those differently each time). Keeps a repeated demo run instant."""
+    import json
+    key = {k: v for k, v in cfg.items() if k != "drop_reasons"}
+    for k in ("drop", "not_for_ordering", "as_category"):
+        if k in key:
+            key[k] = sorted(map(str, key[k]))
+    return json.dumps(key, sort_keys=True, default=str)
+
+
 def quick_look(df, target, positive, cfg, sample=20000, test_size=0.25, split="random", dedupe=True) -> dict:
     """A fast first trial before the real training: every model with its standard settings, 3-fold validation on at
     most 3,000 training cases. It uses the same split as the real training, so the test cases stay untouched.
     Returns {"pick": name, "scores": {name: (mean, std)}, "rows": n}."""
-    import json
     key = (len(df), tuple(map(str, df.columns)), int(pd.util.hash_pandas_object(df, index=False).sum()), str(target),
-           str(positive), json.dumps(cfg, sort_keys=True, default=str), sample, test_size, split, dedupe)
+           str(positive), _cfg_key(cfg), sample, test_size, split, dedupe)
     with _LOCK:
         if key in _QUICK:
             return _QUICK[key]
@@ -272,7 +282,7 @@ def train_cached(df, target, positive, cfg, names, progress=None, **settings) ->
     import json
     settings = {"sample": 20000, "test_size": 0.25, "split": "random", "dedupe": True, "tune": True, **settings}
     key = (len(df), tuple(map(str, df.columns)), int(pd.util.hash_pandas_object(df, index=False).sum()), str(target),
-           str(positive), json.dumps(cfg, sort_keys=True, default=str), tuple(names),
+           str(positive), _cfg_key(cfg), tuple(names),
            json.dumps(settings, sort_keys=True))
     with _LOCK:
         lab = _TRAINED.get(key)
