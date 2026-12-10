@@ -74,6 +74,23 @@ def steps_done() -> list[bool]:
     ]
 
 
+def stage() -> str:
+    """Where the user is in the workflow: the first unfinished step (training finishes steps 3 to 5 at once)."""
+    s = st.session_state
+    if s.get("df") is None:
+        return "start"
+    done = steps_done()
+    for name, ok in zip(("check", "inputs", "train"), done[:3]):
+        if not ok:
+            return name
+    return "results"
+
+
+STAGE_TEXT = {"start": "has not loaded data yet", "check": "is in step 1, checking the data",
+              "inputs": "is in step 2, choosing the inputs", "train": "is in step 3, about to train the models",
+              "results": "has trained the models and is looking at the results (steps 3 to 5)"}
+
+
 def reset():
     """Forget everything and start from the top."""
     for k in list(st.session_state.keys()):

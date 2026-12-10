@@ -48,8 +48,10 @@ def available() -> bool:
 
 def context() -> dict:
     """Compact, JSON-safe summary of everything the user has done so far."""
+    from core import state
+
     s = st.session_state
-    ctx = {}
+    ctx = {"where_the_user_is": "The user " + state.STAGE_TEXT[state.stage()] + "."}
     if s.get("df") is not None:
         ctx["dataset"] = {"name": s.get("dataset_name"), "rows": int(len(s.df)), "columns": list(map(str, s.df.columns))}
     if s.get("target"):

@@ -8,6 +8,16 @@ from core import data, llm, state
 s = st.session_state
 s.setdefault("chat_open", False)
 
+# Suggested questions follow the user's progress through the five steps
+SUGGESTIONS = {
+    "start": ["What can Glassbox do?", "What kind of data works?"],
+    "check": ["Is my data good enough?", "Which details might come too late?"],
+    "inputs": ["Is my data good enough?", "Should I leave anything else out?"],
+    "train": ["Which model will probably do best?", "How does the comparison stay fair?"],
+    "results": ["Why was this model recommended?", "What does the model rely on most?",
+                "What can't these results tell us?"],
+}
+
 with st.container(key="chatfab"):
     if st.button("Close" if s.chat_open else "Ask the AI coach", type="primary", key="chat_toggle",
                  icon=":material/close:" if s.chat_open else ":material/auto_awesome:"):
@@ -28,8 +38,8 @@ if s.chat_open:
                 if not s.chat:
                     st.caption("Ask anything about your data, the models or the decision. Answers use the numbers "
                                "Glassbox calculated.")
-                    for i, q in enumerate(["What should I do next?", "Which model should I trust, and why?",
-                                           "What can't these results tell us?"]):
+                    s.stage_shown = state.stage()
+                    for i, q in enumerate(["What should I do next?"] + SUGGESTIONS[s.stage_shown]):
                         if st.button(q, key=f"sugg{i}"):
                             s.pending_prompt = q
                 for m in s.chat[-12:]:

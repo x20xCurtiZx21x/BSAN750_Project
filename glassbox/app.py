@@ -55,4 +55,8 @@ try:
         run(section)
 except ui.Halt:  # a section isn't finished yet, so the ones below it don't appear
     pass
+# The coach panel is drawn first; if the page just moved to a new step, redraw once so its suggestions match
+if st.session_state.get("chat_open") and not st.session_state.get("chat") and \
+        st.session_state.get("stage_shown", state.stage()) != state.stage():
+    st.rerun()
 sidebar()  # drawn last, so the step list reflects what the sections just did
