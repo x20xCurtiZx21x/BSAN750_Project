@@ -81,7 +81,7 @@ You need Python 3.9 or newer (3.11+ recommended). Download this repo (**Code →
 **Mac (Terminal)**
 
 ```bash
-cd path/to/BSAN750_Project/glassbox
+cd path/to/Glassbox/glassbox
 python3 -m venv .venv                       # first time only
 .venv/bin/python -m pip install -r requirements.txt   # first time only
 .venv/bin/python -m streamlit run app.py
@@ -90,13 +90,13 @@ python3 -m venv .venv                       # first time only
 **Windows (PowerShell)**
 
 ```powershell
-cd path\to\BSAN750_Project\glassbox
+cd path\to\Glassbox\glassbox
 py -3 -m venv .venv                         # first time only
 .venv\Scripts\python.exe -m pip install -r requirements.txt   # first time only
 .venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-The app opens at http://localhost:8501. Stop it with `Ctrl+C`. Calling the environment's own Python, as above, avoids accidentally running a `streamlit` installed for another project. For the AI coach, troubleshooting, tests and deployment, see the [full guide](glassbox/README.md#how-to-run-it).
+The app opens at http://localhost:8501. Stop it with `Ctrl+C`. Calling the environment's own Python, as above, avoids accidentally running a `streamlit` installed for another project. For the AI coach, troubleshooting, tests and deployment, see the [full guide](glassbox/README.md).
 
 ## Repository layout
 
