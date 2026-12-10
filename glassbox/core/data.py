@@ -97,7 +97,8 @@ def load_upload(file) -> pd.DataFrame:
         sep = csv.Sniffer().sniff(text[:20000], delimiters=",;\t|").delimiter
     except csv.Error:
         sep = ","
-    df = pd.read_csv(StringIO(text), sep=sep)
+    # skipinitialspace: a cell holding only spaces becomes missing instead of turning a number column into text
+    df = pd.read_csv(StringIO(text), sep=sep, skipinitialspace=True)
     df.columns = [str(c).strip() for c in df.columns]
     return df
 

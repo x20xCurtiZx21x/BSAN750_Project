@@ -200,6 +200,17 @@ def test_uploads_with_odd_formats(tmp_path):
     assert data.guess_target(df) == "churn"
 
 
+def test_blank_cells_keep_a_number_column_numeric(tmp_path):
+    # like Telco churn's TotalCharges: a money column where a few cells hold a single space
+    p = tmp_path / "charges.csv"
+    p.write_text("id,total,churn\n" + "".join(f"c{i},{'  ' if i % 50 == 0 else i * 1.5},{'Yes' if i % 3 else 'No'}\n"
+                                              for i in range(300)), encoding="utf-8")
+    got = data.load_upload(p)
+    assert pd.api.types.is_numeric_dtype(got["total"]) and got["total"].isna().sum() == 6
+    report = data.health_report(got, "churn", "Yes")
+    assert "total" not in prep.suggest(got, "churn", report, {"point": "", "unavailable": {}})["drop"]
+
+
 def test_readiness_blocks_hopeless_data():
     tiny = pd.DataFrame({"a": range(100), "y": [1] * 5 + [0] * 95})
     cfg = {"drop": [], "as_category": [], "max_categories": 15}
