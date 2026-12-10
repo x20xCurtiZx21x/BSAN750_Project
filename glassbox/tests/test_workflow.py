@@ -219,3 +219,13 @@ def test_warns_when_scores_are_too_good(demo):
     assert warning and "Booking status" in warning
     honest = models.train(df, "Cancelled", "Yes", cfg, ["Logistic regression"], sample=3000, tune=False)
     assert coach.too_good(honest, report, cfg) is None
+
+
+def test_cache_key_ignores_drop_order_and_reason_wording():
+    # the AI coach words its reasons differently each session; a repeated demo should still hit the cache
+    a = {"drop": ["Parking spaces", "Room type given"], "drop_reasons": {"Room type given": "Assigned at check in."},
+         "as_category": ["agent"], "max_categories": 15, "not_for_ordering": ["Parking spaces", "Room type given"]}
+    b = {"drop": ["Room type given", "Parking spaces"], "drop_reasons": {"Room type given": "You marked it."},
+         "as_category": ["agent"], "max_categories": 15, "not_for_ordering": ["Room type given", "Parking spaces"]}
+    assert models._cfg_key(a) == models._cfg_key(b)
+    assert models._cfg_key(a) != models._cfg_key({**a, "drop": ["Parking spaces"]})
