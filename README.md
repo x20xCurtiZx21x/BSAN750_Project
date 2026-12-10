@@ -1,9 +1,129 @@
-# Glassbox · BSAN 750 Final Project
+# Glassbox
 
-**An ML toolbox where nothing is a black box.** A Streamlit app that guides business users from a spreadsheet to a defensible decision: data check, leakage and timing checks, fair model comparison, explanations, a cost-based decision cutoff, and an AI coach.
+**An ML toolbox where nothing is a black box.** Glassbox takes someone who has never built a model from a spreadsheet to a decision they can defend, and explains every step in plain English along the way.
 
-- **App code, example data and full README:** [`glassbox/`](glassbox/README.md)
-- **Live app:** _add the Streamlit Community Cloud link here after deploying (main file `glassbox/app.py`)_
-- **Run locally:** `cd glassbox`, then follow the Quick start in [glassbox/README.md](glassbox/README.md)
+[![Open the live app](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://glassbox-bsan750.streamlit.app)
 
-Team: Ben, Esteban, Mason, Chase · Fall 2026
+**Live app:** [glassbox-bsan750.streamlit.app](https://glassbox-bsan750.streamlit.app) · **Full guide:** [`glassbox/README.md`](glassbox/README.md)
+
+BSAN 750 Foundations of Machine Learning and AI · University of Kansas · Fall 2026 · Ben, Esteban, Mason, Chase
+
+---
+
+## The problem
+
+A model can say a hotel booking has a 34% chance of being cancelled. That still leaves the manager with three questions no score answers:
+
+1. **Can I trust the data?** Some columns quietly give the answer away, and some are not even known yet when the prediction is made.
+2. **Why did the model say that?** A number with no reason is hard to act on and impossible to defend.
+3. **What does a mistake cost?** Flagging a booking that would have stayed costs something different from missing one that cancels.
+
+Most ML tools hide these questions behind a single accuracy number. Glassbox puts each one on screen and walks through it with the user's own data.
+
+## What it does
+
+One page, five steps, in order. Each step ends with a **Coach** card that says why the step matters, what *your* results show, and what they cannot tell you.
+
+| Step | Question it answers | What Glassbox does |
+|---|---|---|
+| **1. Check your data** | Can I use this data? | Health report (missing values, duplicates, imbalance, ID columns), a **leakage detector** for columns that are too good to be true, and a **prediction point** check that removes details not known yet when the prediction is made |
+| **2. Choose the inputs** | Which inputs belong? | Suggests columns to drop, each with its reason. ID codes are treated as categories, not amounts. Every transformation is fitted on training rows only |
+| **3. Train and compare** | Which model fits? | Tunes logistic regression, random forest, gradient boosting and a neural network with 3-fold cross validation, compares them on validation only, recommends one, then tests that model **once** |
+| **4. See why** | Why this prediction? | What the model relies on (permutation importance), and any single case explained: what pushed its chance up or down, and the one change that would flip the decision |
+| **5. Decide** | When should we act? | You enter what a catch, a false alarm and a miss are worth. Glassbox picks the action threshold worth the most in validation, checks it on the test set, and drafts a decision memo |
+
+An optional **AI coach** (OpenAI) answers follow-up questions about your results and can write and run small pandas analyses that you can inspect.
+
+## Try it
+
+1. Open the [live app](https://glassbox-bsan750.streamlit.app). On the free hosting tier the app sleeps when unused, so the first visit can take about 30 seconds to wake it.
+2. Click **Start with the example**: 119,390 real bookings at two hotels in Portugal, with the question *which bookings will be cancelled?*
+3. In step 1, under *When would you use the prediction?*, also mark **Room type given**, **Changes to the booking**, **Special requests** and **Days on waiting list**. The hotel only learns these after the booking comes in. With an OpenAI key the AI coach pre-selects them for you.
+4. Scroll through the rest of the steps. Training takes a few minutes on the free server the first time and is instant after that.
+
+**Bring your own data:** any CSV with one row per case and one yes/no column to predict (comma, semicolon or tab separated). A good public file to test the upload with is IBM's [Telco Customer Churn](https://raw.githubusercontent.com/IBM/telco-customer-churn-on-icp4d/master/data/Telco-Customer-Churn.csv) sample: choose **Churn** as the outcome and **Yes** as the answer to catch. Glassbox drops `customerID` as an ID column on its own.
+
+## Results on the hotel example
+
+Default settings with the four after-booking columns marked as not known yet (see above): all four models, 20,000 sampled bookings, the most recent 25% held out as the test set.
+
+| | |
+|---|---|
+| Exact duplicate rows removed before splitting | 31,994 |
+| Recommended model | Gradient boosting |
+| Ranking score (AUC) in validation | 0.86 |
+| Ranking score (AUC) on the test set, the 5,000 most recent bookings (April to August 2017) | **0.80** |
+| Action threshold chosen in validation ($50 per catch, $20 per false alarm, $50 per miss) | Act when the chance is 14% or more |
+| Value on the test set | **$9,644 per 1,000 bookings**, $16,140 more than the default 50% threshold. Flags 66% of bookings and catches 96% of cancellations |
+
+The test score is lower than validation because cancellation patterns shift over time. Glassbox reports that gap instead of hiding it. With a random test set the two scores agree (0.85 and 0.85). The dollar figures are scenarios built from the amounts entered, not proof of what guests would do.
+
+## How the evaluation stays honest
+
+- **No copies across the split.** Exact duplicates are removed before the test set is set aside, so the same booking cannot sit on both sides.
+- **No peeking at the answer.** The leakage detector flags *Booking status* (it literally says "Cancelled") and its date. The prediction point check asks when the prediction is made and leaves out details not known yet at that moment, such as the room actually given or later changes. Columns the data itself gives away (no booking with a parking space was ever cancelled) are pre-selected, and the AI coach suggests the rest.
+- **Test on the future.** When the data has dates, the test set is the most recent cases, because that is how the model will be used.
+- **Every choice in validation.** The tuning setting, the model and the action threshold are all chosen with cross validation inside the training rows. The threshold uses out of fold predictions, where each row is scored by a model that never saw it.
+- **One test, at the end.** Only the chosen model is scored on the test set, once.
+
+## How the AI coach is kept honest and safe
+
+- It only sees numbers Glassbox computed, never the raw rows. The coach panel shows exactly what it receives.
+- It is instructed to separate validation from test results and to treat dollar figures as scenarios.
+- Code it writes for *Ask your data* is shown to the user, checked against an allow list (no imports, files or network), and run in a separate process on a copy of the data with a 20 second limit.
+
+The app works fully without an API key. Only the coach's answers need one.
+
+## Run it on your computer
+
+You need Python 3.9 or newer (3.11+ recommended). Download this repo (**Code → Download ZIP**) and open a terminal in the `glassbox` folder.
+
+**Mac (Terminal)**
+
+```bash
+cd path/to/BSAN750_Project/glassbox
+python3 -m venv .venv                       # first time only
+.venv/bin/python -m pip install -r requirements.txt   # first time only
+.venv/bin/python -m streamlit run app.py
+```
+
+**Windows (PowerShell)**
+
+```powershell
+cd path\to\BSAN750_Project\glassbox
+py -3 -m venv .venv                         # first time only
+.venv\Scripts\python.exe -m pip install -r requirements.txt   # first time only
+.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+The app opens at http://localhost:8501. Stop it with `Ctrl+C`. Calling the environment's own Python, as above, avoids accidentally running a `streamlit` installed for another project. For the AI coach, troubleshooting, tests and deployment, see the [full guide](glassbox/README.md#how-to-run-it).
+
+## Repository layout
+
+```
+glassbox/
+  app.py            one-page layout and step list
+  steps/            one file per step, plus the floating AI coach
+  core/             the logic, independent of the interface (data checks, prep, models, explain, decide, coach)
+  data/             hotel bookings example data
+  tests/            end-to-end workflow tests (pytest)
+  README.md         full guide
+.streamlit/         theme
+```
+
+**Built with** Python, Streamlit, scikit-learn, pandas, Altair, the OpenAI API (optional), pytest and GitHub Actions.
+
+## Limitations
+
+- Yes/no outcomes only. Numeric targets (regression) are not supported yet.
+- Feature importance shows what the model relies on, not cause and effect.
+- The test set is one sample from one period. A different period would give a somewhat different score.
+- Dollar values depend entirely on the amounts the user enters.
+
+## Data
+
+Antonio, N., de Almeida, A., & Nunes, L. (2019). Hotel booking demand datasets. *Data in Brief, 22*, 41–49. [doi.org/10.1016/j.dib.2018.11.126](https://doi.org/10.1016/j.dib.2018.11.126). Released under CC BY 4.0. Customer and hotel identifiers were removed by the authors.
+
+## Team
+
+Ben, Esteban, Mason and Chase · BSAN 750 final project · University of Kansas School of Business · Fall 2026
