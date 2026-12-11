@@ -1,10 +1,10 @@
-# 🔍 Glassbox: an ML toolbox where nothing is a black box
+# Glassbox: the full guide
 
 **From spreadsheet to decision, with every step explained using your own data.**
 
 Glassbox is a Streamlit app that walks someone who has never built a model through a complete predictive-modelling workflow: check the data, prepare it, compare models fairly, understand the predictions, and turn them into a decision with a dollar value. Every step ends with a **Coach** card that explains why the step matters, what *your* results say, and what they cannot establish. An optional **AI coach** (OpenAI) answers follow-up questions, writes and runs analysis code on request, and drafts a decision memo.
 
-BSAN 750 final group project, Fall 2026 · Ben, Esteban, Mason, Chase
+BSAN 750 final group project, Fall 2026 · Ben, Esteban, Mason, Chase · **Live app:** [glassbox-bsan750.streamlit.app](https://glassbox-bsan750.streamlit.app) · [Project overview](../README.md)
 
 ---
 
@@ -12,14 +12,14 @@ BSAN 750 final group project, Fall 2026 · Ben, Esteban, Mason, Chase
 
 ### 1. One-time setup
 
-**Install Python** (3.9 or newer; 3.11 or newer recommended) if you don't have it:
+**Install Python** (3.11 or newer) if you don't have it:
 - **Mac:** open Terminal and type `python3 --version`. If you see a version number, you're set. Otherwise install it from [python.org/downloads](https://www.python.org/downloads/).
 - **Windows:** install it from [python.org/downloads](https://www.python.org/downloads/). In the installer, **tick "Add python.exe to PATH"** before clicking Install. Then open PowerShell and check with `py --version`.
 
 **Get the code:** on the GitHub page click **Code → Download ZIP** and unzip it, or, if you use Git:
 
 ```bash
-git clone https://github.com/x20xCurtiZx21x/BSAN750_Project.git
+git clone https://github.com/x20xCurtiZx21x/Glassbox.git
 ```
 
 **Install the app's packages** (takes a few minutes the first time). Open a terminal *in the `glassbox` folder*, the one that contains `app.py`:
@@ -27,7 +27,7 @@ git clone https://github.com/x20xCurtiZx21x/BSAN750_Project.git
 <table><tr><th>Mac (Terminal)</th><th>Windows (PowerShell)</th></tr><tr><td>
 
 ```bash
-cd path/to/BSAN750_Project/glassbox
+cd path/to/Glassbox/glassbox
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -36,7 +36,7 @@ pip install -r requirements.txt
 </td><td>
 
 ```powershell
-cd path\to\BSAN750_Project\glassbox
+cd path\to\Glassbox\glassbox
 py -3 -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
@@ -51,7 +51,7 @@ Tip: type `cd ` (with a space), then drag the `glassbox` folder onto the termina
 <table><tr><th>Mac (Terminal)</th><th>Windows (PowerShell)</th></tr><tr><td>
 
 ```bash
-cd path/to/BSAN750_Project/glassbox
+cd path/to/Glassbox/glassbox
 source .venv/bin/activate
 streamlit run app.py
 ```
@@ -59,7 +59,7 @@ streamlit run app.py
 </td><td>
 
 ```powershell
-cd path\to\BSAN750_Project\glassbox
+cd path\to\Glassbox\glassbox
 .venv\Scripts\Activate.ps1
 streamlit run app.py
 ```
@@ -179,11 +179,11 @@ The screen has three parts: the **step list** on the left (with progress ticks; 
 | Time | Page | What to show |
 |---|---|---|
 | 0:00 | Start | The problem: about a third of bookings cancel. Click **Start with the example** |
-| 0:45 | Check your data | The leakage detector catches *Booking status* (it literally says "Cancelled") and its date. Under *When would you use the prediction?* the AI coach has already read the column names, assumes the prediction is made when the booking comes in, and pre-selects what isn't known yet (room given, changes, special requests, waiting-list days). *Parking spaces* is also flagged from the data itself: none of the 7,383 bookings with one were cancelled. Open **Ask the AI coach about this list** and ask "Is there anything else I should take out?" *Optional:* Ask your data "cancellation rate by deposit type" |
+| 0:45 | Check your data | The leakage detector catches *Booking status* (it literally says "Cancelled") and its date. Under *When would you use the prediction?* the AI coach reads the column names, assumes the prediction is made when the booking comes in, and suggests details that aren't known yet. Make sure *Room type given* (not *Room type booked*), *Changes to the booking*, *Special requests* and *Days on waiting list* are all marked; its picks vary from run to run. *Parking spaces* is also flagged from the data itself: none of the 7,383 bookings with one were cancelled. Open **Ask the AI coach about this list** and ask "Is there anything else I should take out?" *Optional:* Ask your data "cancellation rate by deposit type" |
 | 2:30 | Choose the inputs | Each left-out column has its reason, including *Arrival year* (a future booking always has a later year). Save and continue |
-| 3:15 | Train and compare | Explain validation vs. test, then train (about a minute; instant on a re-run). 31,994 duplicates removed. Point out the recommendation card: it names the model to use and explains why (best validation score, or the simpler of two tied models). The test on April to August 2017 gives about 0.83, lower than validation (0.90), because patterns shift over time. With random test cases, validation and test agree (0.85 and 0.85) |
+| 3:15 | Train and compare | Explain validation vs. test, then train (a minute or two online, about a minute locally; instant on a re-run). 31,994 duplicates removed. Point out the recommendation card: it names the model to use and explains why (best validation score, or the simpler of two tied models). Gradient boosting wins; its test score on the most recent bookings (0.81 online, 0.80 locally) is lower than validation (0.84 online, 0.86 locally) because patterns shift over time. With random test cases, validation and test agree (0.85 and 0.85) |
 | 5:00 | See why | *Country*, *Travel agent ID* and *Days booked in advance* carry most of the signal. Open *A close call* and read its what-if |
-| 6:30 | Decide | $60 gained per caught cancellation, $25 per false alarm, $90 per missed one. Validation picks a **13% action threshold** (break-even is 14%). On the test bookings that is worth about **$10,600 per 1,000 bookings, $25,000 more than the 50% default**. Stress: these are scenarios built from the entered costs, since past data cannot show how guests react to a deposit request. Show the memo |
+| 6:30 | Decide | Start from $50 gained per caught cancellation, $20 per false alarm and $50 per missed one (with the AI coach on, it suggests amounts for the dataset instead). Validation picks the action threshold: **13%** online, 14% locally. On the test bookings that is worth **$8,048 per 1,000 bookings online, $14,528 more than the 50% default** ($9,644 and $16,140 locally), flagging about two thirds of bookings and catching 96% of cancellations. Stress: these are scenarios built from the entered amounts, since past data cannot show how guests react to a deposit request. Show the memo |
 | 8:00 | AI coach | Click **Ask the AI coach** and ask "Why is the test score lower than the validation score?" The answer uses the app's actual numbers. In *Ask your data*, try "How often are bookings cancelled for each deposit type?" and open the code the AI wrote |
 
 Numbers can vary slightly between computers and library versions.
