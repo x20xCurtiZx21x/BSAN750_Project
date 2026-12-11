@@ -129,6 +129,18 @@ def test_quick_look_only_uses_training_cases(upload, monkeypatch):
     assert q["pick"] in models.ZOO and all(not (s & set(X_test.index)) for s in seen)
 
 
+def test_switching_model_keeps_only_current_holdout_results(upload):
+    df, _, cfg = upload
+    lab = models.train(df, "churned", "yes", cfg, FAST, sample=800, tune=False)
+    original = lab["chosen"]
+    alternate = next(name for name in FAST if name != original)
+    for name in (original, alternate, original):
+        models.choose(lab, name)
+        assert lab["chosen"] == name
+        for candidate, result in lab["results"].items():
+            assert ("test_proba" in result) == (candidate == name)
+
+
 def test_cutoff_comes_from_validation(demo):
     df, _, cfg = demo
     lab = models.train(df, "Cancelled", "Yes", cfg, FAST, sample=4000, tune=False)
