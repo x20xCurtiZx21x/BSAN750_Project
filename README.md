@@ -42,13 +42,11 @@ An optional **AI coach** (OpenAI) answers follow up questions about your results
 
 ```mermaid
 flowchart LR
-    A["Upload a CSV<br/>or the example"] --> B["Step 1: check the data<br/>leakage and timing"]
-    B --> C["Step 2: choose the inputs"]
-    C --> D["Remove duplicates,<br/>set aside the test set"]
-    D --> E["Step 3: cross validation<br/>tune, compare, recommend"]
-    E --> F["Test the chosen<br/>model once"]
-    F --> G["Step 4: see why"]
-    G --> H["Step 5: decide<br/>threshold from validation"]
+    A["Step 1<br/>check the data:<br/>leakage, timing"] --> B["Step 2<br/>choose the inputs"]
+    B --> C["Step 3<br/>remove duplicates, hold out test set,<br/>cross validate and recommend"]
+    C --> D["Test the chosen<br/>model once"]
+    D --> E["Step 4<br/>see why"]
+    E --> F["Step 5<br/>decide: threshold<br/>from validation"]
 ```
 
 ## See it in action
