@@ -32,8 +32,8 @@ with ui.card("how"):
     with st.expander("Advanced settings", icon=":material/settings:"):
         s1, s2 = st.columns(2)
         sizes = sorted({v for v in (5000, 10000, 20000, 50000) if v < len(df)} | {len(df)})
-        sample = s1.select_slider("Cases to use (fewer is faster)", sizes,
-                                  value=min(20000, len(df)) if 20000 in sizes else sizes[-1],
+        default = models.DEFAULT_SAMPLE if models.DEFAULT_SAMPLE in sizes else sizes[-1]
+        sample = s1.select_slider("Cases to use (fewer is faster)", sizes, value=default,
                                   format_func=lambda v: f"{v:,}" if v < len(df) else f"all {v:,}")
         test_size = s2.slider("Share set aside for testing", 0.1, 0.4, 0.25, 0.05, format="%.2f")
         split_opts = (["Most recent cases", "Random cases"] if has_time else ["Random cases"])
@@ -77,8 +77,11 @@ if go and names:
 
 lab = state.get("lab")
 if lab is None:
-    st.caption("Training takes about a minute with the example data." if data.DEMO["name"] == state.get("dataset_name")
-               else "Training takes from a few seconds to a few minutes, depending on the size of your file.")
+    st.caption(("Online, Glassbox trains on 5,000 cases by default so it stays quick on shared servers; you can use "
+                "more under Advanced settings. " if models.HOSTED else "")
+               + ("Training takes about a minute with the example data." if data.DEMO["name"] == state.get("dataset_name")
+                  and not models.HOSTED else "Training takes from a few seconds to a few minutes, depending on the "
+                  "size of the data and how busy the server is."))
     ui.halt()
 
 res, info = lab["results"], lab["split_info"]

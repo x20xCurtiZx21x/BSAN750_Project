@@ -63,7 +63,16 @@ def recommend(results: dict) -> str:
     return min(tied, key=lambda n: (SIMPLICITY.get(n, 9), -results[n]["cv_auc"]))
 
 
-QUICK_ROWS = 3000
+# Online (Streamlit Community Cloud runs apps from /mount/src) the app shares a small, throttled CPU with everyone
+# using it, so it trains on fewer cases by default. GLASSBOX_LIGHT=1 or 0 forces it either way.
+import os as _os
+from pathlib import Path as _Path
+
+HOSTED = (_os.environ.get("GLASSBOX_LIGHT", "").strip() == "1"
+          or (_os.environ.get("GLASSBOX_LIGHT", "").strip() != "0"
+              and _Path(__file__).resolve().as_posix().startswith("/mount/src")))
+DEFAULT_SAMPLE = 5000 if HOSTED else 20000
+QUICK_ROWS = 1500 if HOSTED else 3000
 _QUICK = OrderedDict()
 
 
@@ -180,7 +189,8 @@ def train(df, target, positive, cfg, names, sample=20000, test_size=0.25, split=
         pipe = Pipeline([("prep", build_preprocessor(df, target, cfg)), ("model", factory())])
         t0 = time.time()
         if progress:
-            progress(2 * i / steps, f"{name}: cross-validating{' and tuning' if tune else ''}…")
+            progress(2 * i / steps, f"Model {i + 1} of {len(names)} · {name}: "
+                                    f"{'trying settings' if tune else 'validating'}…")
         if tune:
             search = GridSearchCV(pipe, {f"model__{param}": grid}, cv=folds, scoring="roc_auc",
                                   return_train_score=True, n_jobs=1)
@@ -198,7 +208,7 @@ def train(df, target, positive, cfg, names, sample=20000, test_size=0.25, split=
             best = model.named_steps["model"].get_params()[param]
             curve = None
         if progress:
-            progress((2 * i + 1) / steps, f"{name}: out-of-fold predictions…")
+            progress((2 * i + 1) / steps, f"Model {i + 1} of {len(names)} · {name}: scoring validation cases…")
         # each training row scored by a model that did not see it: used to compare models and to pick the cutoff
         oof = cross_val_predict(clone(model), X_train, y_train, cv=folds, method="predict_proba")[:, 1]
         results[name] = {
@@ -226,6 +236,12 @@ def choose(lab: dict, name: str) -> dict:
         proba = r["model"].predict_proba(lab["X_test"])[:, 1]
         r["test"] = metrics(lab["y_test"], proba)
         r["test_proba"] = proba
+    if lab.get("chosen") != name:  # only the model carried forward keeps test results
+        for other_name, other in lab["results"].items():
+            if other_name != name:
+                other.pop("test_proba", None)
+                other.pop("test", None)
+        lab.pop("importance", None)
     lab["chosen"] = name
     return r["test"]
 
@@ -270,7 +286,7 @@ def train_cached(df, target, positive, cfg, names, progress=None, **settings) ->
     """train(), remembered: the same data and settings come back instantly (handy when re-running a demo).
     Each call gets its own copy of the bookkeeping, so one session's choices never leak into another's."""
     import json
-    settings = {"sample": 20000, "test_size": 0.25, "split": "random", "dedupe": True, "tune": True, **settings}
+    settings = {"sample": DEFAULT_SAMPLE, "test_size": 0.25, "split": "random", "dedupe": True, "tune": True, **settings}
     key = (len(df), tuple(map(str, df.columns)), int(pd.util.hash_pandas_object(df, index=False).sum()), str(target),
            str(positive), json.dumps(cfg, sort_keys=True, default=str), tuple(names),
            json.dumps(settings, sort_keys=True))
@@ -280,7 +296,7 @@ def train_cached(df, target, positive, cfg, names, progress=None, **settings) ->
         lab = train(df, target, positive, cfg, list(names), progress=progress, **settings)
         with _LOCK:
             _TRAINED[key] = lab
-            while len(_TRAINED) > 6:
+            while len(_TRAINED) > (2 if HOSTED else 6):  # each run holds ~20-50 MB
                 _TRAINED.popitem(last=False)
     lab = dict(lab)
     lab["results"] = {name: dict(result) for name, result in lab["results"].items()}
