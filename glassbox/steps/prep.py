@@ -37,7 +37,7 @@ with st.expander("Advanced: how the details are turned into numbers", icon=":mat
         "- **Numbers are put on the same scale** so a big-number column (like price) doesn't drown out a "
         "small one (like nights).\n"
         "- **Text becomes yes/no columns**, one per common value (called one-hot encoding).\n"
-        "- All of this is learned from the training cases only, so nothing about the final-exam cases leaks in."
+        "- All of this is learned from the training cases only, so nothing about the test cases leaks in."
     )
 
 new_cfg = {"drop": drop, "drop_reasons": sug["drop_reasons"], "as_category": as_cat, "max_categories": max_cat,

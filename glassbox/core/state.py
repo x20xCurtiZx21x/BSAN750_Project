@@ -54,6 +54,9 @@ def set(key, value):  # noqa: A001 - mirrors st.session_state semantics
     for k in DOWNSTREAM.get(key, []):
         v = DEFAULTS[k]
         st.session_state[k] = type(v)() if isinstance(v, (list, dict)) else v
+    if key in ("df", "target"):
+        for k in ("cost_gain", "cost_fp", "cost_fn", "random_case"):
+            st.session_state.pop(k, None)
     for store in ("coach_notes", "coach_answers"):
         for page in LATER_PAGES.get(key, []):
             st.session_state.get(store, {}).pop(page, None)
@@ -71,6 +74,23 @@ def steps_done() -> list[bool]:
     ]
 
 
+def stage() -> str:
+    """Where the user is in the workflow: the first unfinished step (training finishes steps 3 to 5 at once)."""
+    s = st.session_state
+    if s.get("df") is None:
+        return "start"
+    done = steps_done()
+    for name, ok in zip(("check", "inputs", "train"), done[:3]):
+        if not ok:
+            return name
+    return "results"
+
+
+STAGE_TEXT = {"start": "has not loaded data yet", "check": "is in step 1, checking the data",
+              "inputs": "is in step 2, choosing the inputs", "train": "is in step 3, about to train the models",
+              "results": "has trained the models and is looking at the results (steps 3 to 5)"}
+
+
 def reset():
     """Forget everything and start from the top."""
     for k in list(st.session_state.keys()):
@@ -79,10 +99,9 @@ def reset():
 
 
 def yes_label() -> str:
-    """How to name a 'yes' case in sentences: 'cancelled' for the demo, 'churn = Yes' for an upload."""
-    from core import data
+    """How to name a 'yes' case in sentences: the AI coach's word for it ('cancelled'), else 'churn = Yes'."""
+    from core import decide
 
+    word = decide.scenario(create=False).get("yes_word")
     s = st.session_state
-    if s.get("dataset_name") == data.DEMO["name"] and s.get("target") == data.DEMO["target"]:
-        return data.DEMO["yes_label"]
-    return f"{s.get('target')} = {s.get('positive')}"
+    return word or f"{s.get('target')} = {s.get('positive')}"

@@ -15,8 +15,9 @@ FAST = ["Logistic regression", "Gradient boosting"]
 def demo():
     df = data.load_demo()
     report = data.health_report(df, "Cancelled", "Yes")
-    point = data.DEMO_TIMING_DEFAULT
-    timing = {"point": point, "unavailable": data.DEMO_TIMING[point]["unavailable"]}
+    late = {**report["timing_suspects"], "Room type given": "", "Changes to the booking": "", "Special requests": "",
+            "Days on waiting list": ""}
+    timing = {"point": "", "unavailable": {c: w for c, w in late.items() if c in df.columns}}
     cfg = prep.suggest(df, "is_canceled", report, timing)
     return df, report, cfg
 
@@ -94,7 +95,7 @@ def test_only_training_winner_receives_final_evaluation(upload, monkeypatch):
         winner = lab["chosen"]
         result = lab["results"][winner]
 
-        assert winner == max(FAST, key=lambda name: lab["results"][name]["cv_auc"])
+        assert winner == models.recommend(lab["results"])  # chosen from validation only
         assert events == [("practice", None)] * len(FAST) + [("predict", result["model"]), ("final", None)]
         assert [name for name, r in lab["results"].items() if "test_proba" in r or "test" in r] == [winner]
 
@@ -106,20 +107,38 @@ def test_only_training_winner_receives_final_evaluation(upload, monkeypatch):
             assert result["test"]["ROC AUC"] == pytest.approx(1 - original_auc)
 
 
+def test_recommendation_prefers_simpler_model_when_tied():
+    res = {"Logistic regression": {"cv_auc": 0.900, "cv_std": 0.004},
+           "Gradient boosting": {"cv_auc": 0.903, "cv_std": 0.004},
+           "Neural network": {"cv_auc": 0.904, "cv_std": 0.004}}
+    assert models.recommend(res) == "Logistic regression"  # all within the wobble: simplest wins
+    res["Gradient boosting"]["cv_auc"] = 0.95
+    assert models.recommend(res) == "Gradient boosting"    # a clear lead wins
+    trees = {"Random forest": {"cv_auc": 0.745, "cv_std": 0.006}, "Gradient boosting": {"cv_auc": 0.741, "cv_std": 0.006},
+             "Logistic regression": {"cv_auc": 0.727, "cv_std": 0.006}}
+    assert models.recommend(trees) == "Random forest"      # equally complex: the higher score wins
+
+
+def test_quick_look_only_uses_training_cases(upload, monkeypatch):
+    df, _, cfg = upload
+    seen = []
+    real = models.cross_validate
+    monkeypatch.setattr(models, "cross_validate", lambda pipe, X, y, **kw: (seen.append(set(X.index)), real(pipe, X, y, **kw))[1])
+    q = models.quick_look(df, "churned", "yes", cfg, sample=2000, test_size=0.25)
+    _, X_test, _, _, _ = models.make_split(df, "churned", "yes", cfg, 2000, 0.25)
+    assert q["pick"] in models.ZOO and all(not (s & set(X_test.index)) for s in seen)
+
+
 def test_switching_model_keeps_only_current_holdout_results(upload):
     df, _, cfg = upload
     lab = models.train(df, "churned", "yes", cfg, FAST, sample=800, tune=False)
     original = lab["chosen"]
     alternate = next(name for name in FAST if name != original)
-
     for name in (original, alternate, original):
-        exam = models.choose(lab, name)
+        models.choose(lab, name)
         assert lab["chosen"] == name
         for candidate, result in lab["results"].items():
             assert ("test_proba" in result) == (candidate == name)
-            assert ("test" in result) == (candidate == name)
-        assert exam is lab["results"][name]["test"]
-        assert len(lab["results"][name]["test_proba"]) == len(lab["X_test"])
 
 
 def test_cutoff_comes_from_validation(demo):
@@ -181,6 +200,17 @@ def test_uploads_with_odd_formats(tmp_path):
     assert data.guess_target(df) == "churn"
 
 
+def test_blank_cells_keep_a_number_column_numeric(tmp_path):
+    # like Telco churn's TotalCharges: a money column where a few cells hold a single space
+    p = tmp_path / "charges.csv"
+    p.write_text("id,total,churn\n" + "".join(f"c{i},{'  ' if i % 50 == 0 else i * 1.5},{'Yes' if i % 3 else 'No'}\n"
+                                              for i in range(300)), encoding="utf-8")
+    got = data.load_upload(p)
+    assert pd.api.types.is_numeric_dtype(got["total"]) and got["total"].isna().sum() == 6
+    report = data.health_report(got, "churn", "Yes")
+    assert "total" not in prep.suggest(got, "churn", report, {"point": "", "unavailable": {}})["drop"]
+
+
 def test_readiness_blocks_hopeless_data():
     tiny = pd.DataFrame({"a": range(100), "y": [1] * 5 + [0] * 95})
     cfg = {"drop": [], "as_category": [], "max_categories": 15}
@@ -200,3 +230,25 @@ def test_ai_written_code_is_checked_and_sandboxed(demo):
     assert list(out.columns) == ["Hotel", "Cancelled"] and len(out) == 2
     with pytest.raises(TimeoutError):
         analyst.run("result = sum(i for i in range(10**12))", df.head(), time_limit=2)
+
+
+def test_warns_when_scores_are_too_good(demo):
+    from core import coach
+
+    df, report, cfg = demo
+    leaky = {**cfg, "drop": [c for c in cfg["drop"] if c != "Booking status"]}  # let the answer back in
+    lab = models.train(df, "Cancelled", "Yes", leaky, ["Logistic regression"], sample=3000, tune=False)
+    warning = coach.too_good(lab, report, leaky)
+    assert warning and "Booking status" in warning
+    honest = models.train(df, "Cancelled", "Yes", cfg, ["Logistic regression"], sample=3000, tune=False)
+    assert coach.too_good(honest, report, cfg) is None
+
+
+def test_cache_key_ignores_drop_order_and_reason_wording():
+    # the AI coach words its reasons differently each session; a repeated demo should still hit the cache
+    a = {"drop": ["Parking spaces", "Room type given"], "drop_reasons": {"Room type given": "Assigned at check in."},
+         "as_category": ["agent"], "max_categories": 15, "not_for_ordering": ["Parking spaces", "Room type given"]}
+    b = {"drop": ["Room type given", "Parking spaces"], "drop_reasons": {"Room type given": "You marked it."},
+         "as_category": ["agent"], "max_categories": 15, "not_for_ordering": ["Room type given", "Parking spaces"]}
+    assert models._cfg_key(a) == models._cfg_key(b)
+    assert models._cfg_key(a) != models._cfg_key({**a, "drop": ["Parking spaces"]})

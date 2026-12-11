@@ -27,6 +27,7 @@ def run(name: str):
 
 def sidebar():
     with st.sidebar:
+        ui.help_buttons()
         st.markdown("### Glassbox")
         st.caption("From spreadsheet to decision, with every step explained.")
         if state.get("dataset_name"):
@@ -44,7 +45,6 @@ def sidebar():
         if state.get("df") is not None and st.button("Start over", icon=":material/restart_alt:"):
             state.reset()
             st.rerun()
-        ui.glossary()
         st.caption(llm.sidebar_label())
         ui.do_scroll()
 
@@ -55,4 +55,8 @@ try:
         run(section)
 except ui.Halt:  # a section isn't finished yet, so the ones below it don't appear
     pass
+# The coach panel is drawn first; if the page just moved to a new step, redraw once so its suggestions match
+if st.session_state.get("chat_open") and not st.session_state.get("chat") and \
+        st.session_state.get("stage_shown", state.stage()) != state.stage():
+    st.rerun()
 sidebar()  # drawn last, so the step list reflects what the sections just did

@@ -39,24 +39,25 @@ An optional **AI coach** (OpenAI) answers follow-up questions about your results
 1. Open the [live app](https://glassbox-bsan750.streamlit.app). On the free hosting tier the app sleeps when unused, so the first visit can take about 30 seconds to wake it.
 2. Click **Start with the example**: 119,390 real bookings at two hotels in Portugal, with the question *which bookings will be cancelled?*
 3. In step 1, under *When would you use the prediction?*, also mark **Room type given**, **Changes to the booking**, **Special requests** and **Days on waiting list**. The hotel only learns these after the booking comes in. With an OpenAI key the AI coach pre-selects them for you.
-4. Scroll through the rest of the steps. Training takes a few minutes on the free server the first time and is instant after that.
+4. Scroll through the rest of the steps. Online, training takes a minute or two on the free server the first time and is instant after that.
 
 **Bring your own data:** any CSV with one row per case and one yes/no column to predict (comma, semicolon or tab separated). A good public file to test the upload with is IBM's [Telco Customer Churn](https://raw.githubusercontent.com/IBM/telco-customer-churn-on-icp4d/master/data/Telco-Customer-Churn.csv) sample: choose **Churn** as the outcome and **Yes** as the answer to catch. Glassbox drops `customerID` as an ID column on its own.
 
 ## Results on the hotel example
 
-Default settings with the four after-booking columns marked as not known yet (see above): all four models, 20,000 sampled bookings, the most recent 25% held out as the test set.
+Default settings with the four after-booking columns marked as not known yet (see above): all four models, the most recent 25% of the sampled bookings held out as the test set. The free server is slow and shared, so the live app samples 5,000 bookings by default; run locally, Glassbox samples 20,000. You can change the sample size online under *Advanced settings* in step 3.
 
-| | |
-|---|---|
-| Exact duplicate rows removed before splitting | 31,994 |
-| Recommended model | Gradient boosting |
-| Ranking score (AUC) in validation | 0.86 |
-| Ranking score (AUC) on the test set, the 5,000 most recent bookings (April to August 2017) | **0.80** |
-| Action threshold chosen in validation ($50 per catch, $20 per false alarm, $50 per miss) | Act when the chance is 14% or more |
-| Value on the test set | **$9,644 per 1,000 bookings**, $16,140 more than the default 50% threshold. Flags 66% of bookings and catches 96% of cancellations |
+| | Live app (5,000 bookings) | Run locally (20,000 bookings) |
+|---|---|---|
+| Exact duplicate rows removed before splitting | 31,994 | 31,994 |
+| Recommended model | Gradient boosting | Gradient boosting |
+| Ranking score (AUC) in validation | 0.84 | 0.86 |
+| Ranking score (AUC) on the test set, the most recent bookings | **0.81** (1,250 bookings, late March to August 2017) | **0.80** (5,000 bookings, April to August 2017) |
+| Action threshold chosen in validation ($50 per catch, $20 per false alarm, $50 per miss) | Act when the chance is 12% or more | Act when the chance is 14% or more |
+| Value on the test set | **$8,700 per 1,000 bookings**, $22,880 more than the default 50% threshold | **$9,644 per 1,000 bookings**, $16,140 more than the default 50% threshold |
+| Share of bookings flagged, and of cancellations caught | 66% flagged, 96% caught | 66% flagged, 96% caught |
 
-The test score is lower than validation because cancellation patterns shift over time. Glassbox reports that gap instead of hiding it. With a random test set the two scores agree (0.85 and 0.85). The dollar figures are scenarios built from the amounts entered, not proof of what guests would do.
+The test score is lower than validation because cancellation patterns shift over time. Glassbox reports that gap instead of hiding it. With a random test set the two scores agree (0.85 and 0.85 locally). The dollar figures are scenarios built from the amounts entered, not proof of what guests would do.
 
 ## How the evaluation stays honest
 
